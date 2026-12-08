@@ -1,0 +1,52 @@
+// Amicons (round line), inlined at build time. https://amicons.design
+import x from "amicons/icons/round/line/x.svg?raw";
+import left from "amicons/icons/round/line/chevron-small-left.svg?raw";
+import right from "amicons/icons/round/line/chevron-small-right.svg?raw";
+import copy from "amicons/icons/round/line/copy.svg?raw";
+import check from "amicons/icons/round/line/check.svg?raw";
+import notes from "amicons/icons/round/line/chat-bubbles.svg?raw";
+import search from "amicons/icons/round/line/magnifying-glass.svg?raw";
+import plus from "amicons/icons/round/line/plus.svg?raw";
+import minus from "amicons/icons/round/line/minus.svg?raw";
+import fit from "amicons/icons/round/line/arrows-down-left-up-right.svg?raw";
+import external from "amicons/icons/round/line/arrow-from-square-up-right.svg?raw";
+import bin from "amicons/icons/round/line/bin.svg?raw";
+import pin from "amicons/icons/round/line/thumbtack.svg?raw";
+import file from "amicons/icons/round/line/file.svg?raw";
+import comment from "amicons/icons/round/line/chat-bubble.svg?raw";
+import hand from "amicons/icons/round/line/hand.svg?raw";
+import palette from "amicons/icons/round/line/palette.svg?raw";
+import layers from "amicons/icons/round/line/layers.svg?raw";
+import undo from "amicons/icons/round/line/arrow-rotate-ccw-up.svg?raw";
+import eye from "amicons/icons/round/line/eye.svg?raw";
+import text from "amicons/icons/round/line/text-i.svg?raw";
+import droplet from "amicons/icons/round/line/droplet.svg?raw";
+import select from "amicons/icons/round/line/navigation.svg?raw";
+import desktop from "amicons/icons/round/line/desktop.svg?raw";
+import back from "amicons/icons/round/line/arrow-left.svg?raw";
+import forward from "amicons/icons/round/line/arrow-right.svg?raw";
+import down from "amicons/icons/round/line/chevron-small-down.svg?raw";
+import playSolid from "amicons/icons/round/solid/play.svg?raw";
+import grid from "amicons/icons/round/line/grid-2x2.svg?raw";
+import list from "amicons/icons/round/line/list.svg?raw";
+// solid set, for the dock
+import commentSolid from "amicons/icons/round/solid/chat-bubble.svg?raw";
+import selectSolid from "amicons/icons/round/solid/navigation.svg?raw";
+import handSolid from "amicons/icons/round/solid/hand.svg?raw";
+import minusSolid from "amicons/icons/round/solid/minus.svg?raw";
+import plusSolid from "amicons/icons/round/solid/plus.svg?raw";
+import fitSolid from "amicons/icons/round/solid/arrows-down-left-up-right.svg?raw";
+
+const SVG = { x, left, right, copy, check, notes, search, plus, minus, fit, external, bin, pin, file, comment, hand, palette, layers, undo, eye, text, droplet, select, commentSolid, selectSolid, handSolid, minusSolid, plusSolid, fitSolid, desktop, back, forward, down, playSolid, grid, list };
+export type IconName = keyof typeof SVG;
+
+export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={`icon ${className ?? ""}`}
+      style={{ width: size, height: size, fontSize: size }}
+      dangerouslySetInnerHTML={{ __html: SVG[name] }}
+    />
+  );
+}
