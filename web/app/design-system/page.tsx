@@ -302,9 +302,7 @@ export default function DesignSystemPage() {
           Rose for action, mauve for everything neutral, white for surfaces. One
           typeface, a 4px grid and one radius knob. Components use the semantic
           tokens only; the primitives underneath can change without touching
-          them. Press{" "}
-          <kbd className="font-sans font-medium text-foreground">D</kbd> to see
-          dark mode.
+          them.
         </p>
       </header>
 
