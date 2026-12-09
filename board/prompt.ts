@@ -39,6 +39,8 @@ async function crop(screen: Screen, id: string, b: Box | null | undefined): Prom
   } catch { return null; }
 }
 
+export const isResolved = (n: Note) => n.status === "resolved";
+
 export type Entry = { kind: "note"; n: Note; num: string } | { kind: "tweak"; t: ElementTweak; num: string };
 export type ScreenEntries = { s: Screen; i: number; items: Entry[] };
 
@@ -46,7 +48,7 @@ export type ScreenEntries = { s: Screen; i: number; items: Entry[] };
 export function entries(wall: Wall, notes: Notes, tweaks: Tweaks): ScreenEntries[] {
   const out: ScreenEntries[] = [];
   for (const s of wall.screens) {
-    const ns = notes[s.id] ?? [], ts = tweaks.elements.filter((t) => t.screenId === s.id && hasChanges(t));
+    const ns = (notes[s.id] ?? []).filter((n) => !isResolved(n)), ts = tweaks.elements.filter((t) => t.screenId === s.id && hasChanges(t));
     if (!ns.length && !ts.length) continue;
     const i = out.length + 1;
     const items: Entry[] = [
@@ -181,16 +183,19 @@ export function renderPrompt(wall: Wall, list: ScreenEntries[], tweaks: Tweaks, 
   return L.join("\n").trimEnd() + "\n";
 }
 
-export async function buildPrompt(wall: Wall, notes: Notes, tweaks: Tweaks, tokens: Token[] | null): Promise<PromptResult> {
-  const list = entries(wall, notes, tweaks);
+/** The prompt for everything open, or (with `only`) for one screen, numbered the way the Changes list numbers it. */
+export async function buildPrompt(wall: Wall, notes: Notes, tweaks: Tweaks, tokens: Token[] | null, only?: string): Promise<PromptResult> {
+  const list = entries(wall, notes, tweaks).filter((e) => !only || e.s.id === only);
   const crops = new Map<string, string | null>();
   await Promise.all(list.flatMap(({ s, items }) => items.map(async (e) => {
     const id = e.kind === "note" ? e.n.id : e.t.id;
     crops.set(id, await crop(s, id, e.kind === "note" ? boxOf(e.n) : e.t.box));
   })));
 
-  const text = renderPrompt(wall, list, tweaks, tokens, crops);
+  // one screen's prompt leaves the token changes out: they belong to every screen
+  const text = renderPrompt(wall, list, only ? { ...tweaks, tokens: {} } : tweaks, tokens, crops);
   let file: string | undefined;
-  try { const r = await fetch("/api/prompt", { method: "POST", body: text }); if (r.ok) file = (await r.json()).path; } catch { /* still copied */ }
+  // prompt.md is the whole prompt, so a single screen's copy doesn't replace it
+  if (!only) try { const r = await fetch("/api/prompt", { method: "POST", body: text }); if (r.ok) file = (await r.json()).path; } catch { /* still copied */ }
   return { text, file };
 }

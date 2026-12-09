@@ -19,7 +19,7 @@ Puzo needs [Claude Code](https://code.claude.com/docs/en/setup) to map screens a
 From there:
 
 1. **Map screens with Claude.** Claude Code reads the repository, finds its screens and captures them. It only writes inside `.puzo/`.
-2. **Mark them up.** Select an element to change its styles and tokens (V), leave a note on it (C), or measure and change its padding and gaps (R).
+2. **Mark them up.** Select an element to change its styles and tokens (V), leave a note on it (C), or measure and change its padding and gaps (R). Hover a pin to read it, resolve a note once it's done, and undo a delete from the message that follows it. Press `?` for every shortcut.
 3. **Start changes.** Claude Code makes the changes on a copy of your last commit, on its own branch, so the folder you are working in is never touched. **Open pull request** pushes that branch. Nothing is pushed before you ask.
 
 `Copy prompt` gives you the same instructions as text, for any other agent.

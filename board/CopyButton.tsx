@@ -31,7 +31,7 @@ export function CopyButton({ count, onCopy, quiet }: { count: number; onCopy: ()
     </button>
   );
   return (
-    <button className="primary" onClick={run} disabled={!count} data-state={state}>
+    <button className="primary" onClick={run} disabled={!count} data-state={state} aria-live="polite">
       <span className="primary-content" key={state}><Icon name={state === "done" ? "check" : "copy"} size={15} />{label}</span>
     </button>
   );

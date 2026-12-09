@@ -2,9 +2,11 @@ import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, use
 import type { Layout, Frame } from "./layout";
 import { Spacing } from "./Ruler";
 import type { Box } from "./tweaks";
+import { matches } from "./search";
 
 export type { Box };
-export type Pin = { id: string; screenId: string; box: Box; label: string };
+/** A numbered marker on a screen: a note, or a style change. `text` and `detail` show when it is hovered. */
+export type Pin = { id: string; screenId: string; box: Box; label: string; kind: "note" | "tweak"; text: string; detail?: string };
 export type Tool = "comment" | "select" | "ruler" | "hand" | "browse";
 export type CanvasHandle = {
   fit: () => void; focus: (screenId: string, box?: Box) => void;
@@ -54,6 +56,19 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
   const [space, setSpace] = useState(false);
   const [hover, setHover] = useState<Target | null>(null);
   const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+  // hovering a pin previews it; the first waits a beat, the next ones (moving along pins) don't
+  const [peek, setPeek] = useState<{ pin: Pin; x: number; y: number; instant: boolean } | null>(null);
+  const peekTimer = useRef(0), peekClosed = useRef(0);
+  const showPeek = (pin: Pin, el: HTMLElement) => {
+    clearTimeout(peekTimer.current);
+    const warm = performance.now() - peekClosed.current < 400;
+    const open = () => {
+      const r = el.getBoundingClientRect(), h = host.current?.getBoundingClientRect();
+      if (h) setPeek({ pin, x: Math.min(Math.max(r.left + r.width / 2 - h.left, 150), Math.max(150, h.width - 150)), y: r.bottom - h.top, instant: warm });
+    };
+    if (warm) open(); else peekTimer.current = window.setTimeout(open, 280);
+  };
+  const hidePeek = () => { clearTimeout(peekTimer.current); setPeek((p) => { if (p) peekClosed.current = performance.now(); return null; }); };
   const current = useRef(0);
   // until you pan or zoom, the wall keeps itself fitted as the panels and the window change size
   const moved = useRef(false);
@@ -139,6 +154,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
 
   const apply = useCallback(() => {
     const v = view.current, w = world.current;
+    clearTimeout(peekTimer.current); setPeek(null);
     if (w) { w.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})`; w.style.setProperty("--z", String(v.z)); w.dataset.zoom = v.z < 0.06 ? "far" : v.z < 0.3 ? "mid" : "near"; w.toggleAttribute("data-names", v.z >= 0.14); }
     if (toolRef.current === "ruler") drawRulers();
     cancelAnimationFrame(raf.current);
@@ -283,7 +299,8 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
   }, [computeTiers, focus, lay]);
 
   const q = query.trim().toLowerCase();
-  const hit = useMemo(() => new Set(q ? lay.frames.filter((f) => `${f.s.project} ${f.s.topic} ${f.s.name}`.toLowerCase().includes(q)).map((f) => f.s.id) : []), [lay, q]);
+  const hit = useMemo(() => new Set(q ? lay.frames.filter((f) => matches(f.s, q)).map((f) => f.s.id) : []), [lay, q]);
+  const perFrame = useMemo(() => { const m = new Map<string, number>(); for (const p of pins) m.set(p.screenId, (m.get(p.screenId) ?? 0) + 1); return m; }, [pins]);
   const panning = space || tool === "hand";
   const selFrame = selected?.el.isConnected ? lay.byId.get(selected.screenId) : undefined;
   const noteFrame = composer ? lay.byId.get(composer.screenId) : undefined;
@@ -298,8 +315,8 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
             {l.caption && <p className="label-caption">{l.caption}</p>}
           </div>
         ))}
-        {lay.frames.map((f) => (
-          <FrameView key={f.s.id} f={f} tier={tiers[f.s.id] ?? "none"} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
+        {lay.frames.map((f, i) => (
+          <FrameView key={f.s.id} f={f} idx={i + 1} n={perFrame.get(f.s.id) ?? 0} tier={tiers[f.s.id] ?? "none"} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
             onLive={bindFrame} onDoc={onFrame} onOpen={() => focus(f.s.id)} onClick={(e) => onFrameClick(f, e)} onApp={onApp ? () => onApp(f.s.id) : undefined} />
         ))}
         {tool === "ruler" && selected && selFrame && (
@@ -311,8 +328,10 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
           const f = lay.byId.get(p.screenId);
           if (!f) return null;
           return (
-            <button key={p.id} className="pin" style={{ left: f.x + p.box.x + p.box.width, top: f.y + p.box.y }}
-              onClick={() => onPin(p.id)} title={`Change ${p.label}`}>
+            <button key={p.id} className="pin" data-kind={p.kind} data-dim={(!!q && !hit.has(p.screenId)) || undefined} style={{ left: f.x + p.box.x + p.box.width, top: f.y + p.box.y }}
+              aria-label={`${p.kind === "note" ? "Note" : "Change"} ${p.label}: ${p.text}`}
+              onPointerEnter={(e) => showPeek(p, e.currentTarget)} onPointerLeave={hidePeek}
+              onClick={() => { hidePeek(); onPin(p.id); }}>
               <span>{p.label}</span>
             </button>
           );
@@ -321,6 +340,15 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
           <div className="composer" style={{ left: noteFrame.x + composer.box.x, top: noteFrame.y + composer.box.y + composer.box.height }}>{composer.node}</div>
         )}
       </div>
+      {peek && (
+        <div className="peek" role="tooltip" data-instant={peek.instant || undefined} style={{ left: peek.x, top: peek.y }}>
+          <span className="peek-num" data-kind={peek.pin.kind}>{peek.pin.label}</span>
+          <span className="peek-body">
+            <span className="peek-text">{peek.pin.text || "(no comment)"}</span>
+            {peek.pin.detail && <span className="peek-detail">{peek.pin.detail}</span>}
+          </span>
+        </div>
+      )}
       {tool === "ruler" && (
         <>
           <canvas ref={ruleX} className="rule rule-x" aria-hidden />
@@ -353,8 +381,9 @@ function Outline({ lay, target, kind, rev }: { lay: Layout; target: Target | nul
   );
 }
 
-const FrameView = memo(function FrameView({ f, tier, dim, current, onLive, onDoc, onOpen, onClick, onApp }: {
-  f: Frame; tier: Tier; dim: boolean; current: boolean; onApp?: () => void;
+const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLive, onDoc, onOpen, onClick, onApp }: {
+  /** `idx` is the screen's place on the wall, `n` how many open notes and changes it has */
+  f: Frame; idx: number; n: number; tier: Tier; dim: boolean; current: boolean; onApp?: () => void;
   onLive: (el: HTMLIFrameElement, id: string) => void; onDoc: (id: string, doc: Document | null) => void;
   onOpen: () => void; onClick: (e: ReactMouseEvent<HTMLElement>) => void;
 }) {
@@ -367,7 +396,9 @@ const FrameView = memo(function FrameView({ f, tier, dim, current, onLive, onDoc
   const img = tier === "small" ? "small" : "preview";
   return (
     <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
-      <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom · double-click to open in the app">{f.s.name}</button>
+      <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom · double-click to open in the app">
+        <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{n > 0 && <span className="frame-n">{n} open</span>}
+      </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
         {tier !== "none" && !(isLive && loaded) && <img src={`/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" />}
         {isLive && (

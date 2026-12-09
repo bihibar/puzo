@@ -33,7 +33,8 @@ export type Note = {
   screenBox?: Box; boundingBox?: Box;
   selectedText?: string; nearbyText?: string; cssClasses?: string; accessibility?: string;
   // filled in by older walls, whose notes were taken on the live app
-  frame?: { boundingBox: Box }; reactComponents?: string; sourceFile?: string;
+  frame?: { boundingBox: Box }; reactComponents?: string; sourceFile?: string;  /** A resolved note is done: it leaves the prompt and waits under Resolved, where it can be reopened. */
+  status?: "pending" | "resolved"; resolvedAt?: string; resolvedBy?: "human" | "agent";
 };
 export type Notes = Record<string, Note[]>;
 

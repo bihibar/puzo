@@ -6,12 +6,14 @@ import { SwatchContext, type Swatch } from "./ColorPicker";
 import { Inspector } from "./Inspector";
 import { NoteComposer } from "./NoteComposer";
 import { describe, noteFor } from "./notes";
-import { NotesPanel } from "./NotesPanel";
+import { NotesPanel, type Resolved } from "./NotesPanel";
+import { Shortcuts } from "./Shortcuts";
+import { Toast, type ToastMsg } from "./Toast";
 import { ScreenList } from "./ScreenList";
 import { CopyButton } from "./CopyButton";
 import { Icon, type IconName } from "./icons";
 import { layout } from "./layout";
-import { boxOf, buildPrompt, entries } from "./prompt";
+import { boxOf, buildPrompt, entries, isResolved } from "./prompt";
 import { useCompanion } from "./run";
 import { ClaudeSetup, EmptyWall, RunPanel } from "./RunPanel";
 import { fetchNotes, write } from "./store";
@@ -39,6 +41,11 @@ export function App() {
   // the right panel: the selection's styles, or everything that will be sent
   const [tab, setTab] = useState<"design" | "changes">("design");
   const [focused, setFocused] = useState<string | null>(null);
+  // the shortcuts sheet (at once from the keyboard, faded in from its button) and the undo toast
+  const [help, setHelp] = useState<{ instant: boolean } | null>(null);
+  const [toast, setToast] = useState<ToastMsg | null>(null);
+  const closeHelp = useCallback(() => setHelp(null), []);
+  const say = useCallback((text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo }), []);
   // the App and Design system pages put their own lists and editor into the side panels
   const [leftSlot, setLeftSlot] = useState<HTMLElement | null>(null);
   const [rightSlot, setRightSlot] = useState<HTMLElement | null>(null);
@@ -86,9 +93,14 @@ export function App() {
   const lay = useMemo(() => layout(projects), [projects]);
   const list = useMemo(() => (wall ? entries(wall, notes, tweaks) : []), [wall, notes, tweaks]);
   const count = list.reduce((n, e) => n + e.items.length, 0) + Object.keys(tweaks.tokens).length;
-  const pins = useMemo<Pin[]>(() => list.flatMap(({ s, items }) => items.map((e) => {
+  const resolved = useMemo<Resolved[]>(() => (wall ? wall.screens.flatMap((s) => (notes[s.id] ?? []).filter(isResolved).map((n) => ({ s, n })))
+    .sort((a, b) => (b.n.resolvedAt ?? "").localeCompare(a.n.resolvedAt ?? "")) : []), [wall, notes]);
+  const pins = useMemo<Pin[]>(() => list.flatMap(({ s, items }) => items.map((e): Pin | null => {
     const box = e.kind === "note" ? boxOf(e.n) : e.t.box;
-    return box ? { id: e.kind === "note" ? e.n.id : e.t.id, screenId: s.id, box, label: e.num } : null;
+    if (!box) return null;
+    if (e.kind === "note") return { id: e.n.id, screenId: s.id, box, label: e.num, kind: "note", text: e.n.comment, detail: e.n.element };
+    const changes = [...Object.keys(e.t.variants ?? {}), ...Object.keys(e.t.props)];
+    return { id: e.t.id, screenId: s.id, box, label: e.num, kind: "tweak", text: `${e.t.label}${e.t.text ? ` “${e.t.text}”` : ""}`, detail: `${changes.length} style change${changes.length === 1 ? "" : "s"}: ${changes.join(", ")}` };
   }).filter((p): p is Pin => !!p)), [list]);
 
   // every open page (canvas frames and design-system previews) gets the current tweaks
@@ -195,6 +207,32 @@ export function App() {
     setNotes((all) => { const next = { ...all }; if (list.length) next[id] = list; else delete next[id]; return next; });
     write(id, list);
   }, []);
+  // deleting and resolving can be undone from the toast (or with ⌘Z while it is up)
+  const numOf = useCallback((id: string) => {
+    for (const e of list) for (const it of e.items) if ((it.kind === "note" ? it.n.id : it.t.id) === id) return it.num;
+    return "";
+  }, [list]);
+  const deleteNote = useCallback((screenId: string, noteId: string) => {
+    const before = notes[screenId] ?? [];
+    const at = before.findIndex((n) => n.id === noteId);
+    if (at < 0) return;
+    const gone = before[at], num = numOf(noteId);
+    changeNotes(screenId, before.filter((n) => n.id !== noteId));
+    say(`Deleted ${num ? `note ${num}` : "a resolved note"}`, () => setNotes((all) => {
+      const l = [...(all[screenId] ?? [])]; l.splice(Math.min(at, l.length), 0, gone); write(screenId, l); return { ...all, [screenId]: l };
+    }));
+  }, [notes, numOf, changeNotes, say]);
+  const resolveNote = useCallback((screenId: string, noteId: string, done: boolean) => {
+    const num = numOf(noteId);
+    const flip = (to: boolean) => setNotes((all) => {
+      const l = (all[screenId] ?? []).map((n) => (n.id !== noteId ? n : to
+        ? { ...n, status: "resolved" as const, resolvedAt: new Date().toISOString(), resolvedBy: "human" as const }
+        : { ...n, status: "pending" as const, resolvedAt: undefined, resolvedBy: undefined }));
+      write(screenId, l); return { ...all, [screenId]: l };
+    });
+    flip(done);
+    say(done ? `Resolved ${num}. It's out of the prompt` : "Reopened. It's back in the prompt", () => flip(!done));
+  }, [numOf, say]);
   const saveNote = useCallback((text: string) => {
     const c = composing;
     if (!c) return;
@@ -222,6 +260,7 @@ export function App() {
       if (t.closest?.("input, textarea, select, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (e.key === "/" && page === "screens") { e.preventDefault(); search.current?.focus(); }
+      else if (e.key === "?") setHelp((h) => (h ? null : { instant: true }));
       else if (k === "n") setTab((t) => (t === "changes" ? "design" : "changes"));
       else if (k === "c" && page !== "design") setTool("comment");
       else if (k === "v" && page !== "design") setTool("select");
@@ -257,6 +296,7 @@ export function App() {
   if (!wall) return <div className="loading" />;
   const screen = selected ? wall.screens.find((s) => s.id === selected.screenId) : null;
   const copy = async () => (await buildPrompt(wall, notes, tweaks, tokens)).text;
+  const copyScreen = async (id: string) => (await buildPrompt(wall, notes, tweaks, tokens, id)).text;
   const canRun = !!companion.status?.canRun;
   const busy = starting || companion.run?.status === "running";
   const startChanges = async () => {
@@ -304,7 +344,7 @@ export function App() {
   const composer = composing && {
     screenId: composing.screenId, box: composing.box,
     node: <NoteComposer key={composing.noteId ?? "new"} about={composing.about} initial={composing.text} onSave={saveNote} onCancel={() => setComposing(null)}
-      onDelete={composing.noteId ? () => { changeNotes(composing.screenId, (notes[composing.screenId] ?? []).filter((n) => n.id !== composing.noteId)); setComposing(null); } : undefined} />,
+      onDelete={composing.noteId ? () => { deleteNote(composing.screenId, composing.noteId!); setComposing(null); } : undefined} />,
   };
 
   return (
@@ -338,7 +378,9 @@ export function App() {
               {toolButtons}
               <span className="dock-rule" />
               <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
+              <button className="tool" onClick={() => setHelp({ instant: false })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="question" size={17} /></button>
             </div>
+            <Toast msg={toast} onDone={() => setToast(null)} />
             {wall.screens.length === 0 && <EmptyWall canRun={canRun} status={companion.status} busy={!!busy} onMap={() => companion.act("/api/run/map")} />}
           </>
         ) : page === "app" ? (
@@ -349,10 +391,15 @@ export function App() {
               {toolButtons}
               <span className="dock-rule" />
               <button className="dock-zoom" onClick={() => setAppFit((f) => !f)} title={appFit ? "Show at actual size" : "Fit to the window"}>{appFit ? "Fit" : "Actual size"}</button>
+              <button className="tool" onClick={() => setHelp({ instant: false })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="question" size={17} /></button>
             </div>
+            <Toast msg={toast} onDone={() => setToast(null)} />
           </>
         ) : (
-          <DesignSystem projects={projects} tokens={tokens} tweaks={tweaks} onToken={setToken} onFrame={onFrame} rev={rev} left={leftSlot} right={rightSlot} />
+          <>
+            <DesignSystem projects={projects} tokens={tokens} tweaks={tweaks} onToken={setToken} onFrame={onFrame} rev={rev} left={leftSlot} right={rightSlot} />
+            <Toast msg={toast} onDone={() => setToast(null)} />
+          </>
         )}
       </main>
 
@@ -379,11 +426,19 @@ export function App() {
           )}
         </div>
         <div className="side-body" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={tab !== "changes"}>
-          <NotesPanel list={list} tweaks={tweaks}
+          <NotesPanel list={list} resolved={resolved} tweaks={tweaks} visible={tab === "changes"} onCopyScreen={copyScreen}
             onOpen={(id, itemId) => openScreen(id, pins.find((x) => x.id === itemId)?.box)}
-            onDeleteNote={(id, noteId) => changeNotes(id, (notes[id] ?? []).filter((n) => n.id !== noteId))}
-            onDeleteTweak={(id) => updateTweaks((p) => ({ ...p, elements: p.elements.filter((e) => e.id !== id) }))}
-            onResetToken={(name) => updateTweaks((p) => { const t = { ...p.tokens }; delete t[name]; return { ...p, tokens: t }; })}
+            onDeleteNote={deleteNote} onResolve={resolveNote}
+            onDeleteTweak={(id) => {
+              const t = tweaks.elements.find((e) => e.id === id), num = numOf(id);
+              updateTweaks((p) => ({ ...p, elements: p.elements.filter((e) => e.id !== id) }));
+              if (t) say(`Undid change ${num}`, () => updateTweaks((p) => ({ ...p, elements: [...p.elements, t] })));
+            }}
+            onResetToken={(name) => {
+              const was = tweaks.tokens[name];
+              updateTweaks((p) => { const t = { ...p.tokens }; delete t[name]; return { ...p, tokens: t }; });
+              if (was) say(`Reset ${name}`, () => updateTweaks((p) => ({ ...p, tokens: { ...p.tokens, [name]: was } })));
+            }}
             onTokens={() => { goPage("design"); setTab("design"); }} />
         </div>
         {companion.status?.repo && !canRun && wall.screens.length > 0 && (
@@ -397,6 +452,7 @@ export function App() {
           onPullRequest={() => companion.act("/api/run/pr")}
           onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }} />
       </aside>
+      <Shortcuts open={!!help} instant={!!help?.instant} onClose={closeHelp} />
     </div>
     </SwatchContext.Provider>
   );
