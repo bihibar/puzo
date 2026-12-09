@@ -224,7 +224,7 @@ function SignInForm() {
 
           <Button type="submit" size="lg" disabled={pending !== null}>
             {pending === "email" && <Spinner data-icon="inline-start" />}
-            {signUp ? "Create account" : "Sign in"}
+            {signUp ? "Create my account" : "Sign in"}
             {pending !== "email" && <RiArrowRightLine data-icon="inline-end" />}
           </Button>
         </FieldGroup>
