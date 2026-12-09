@@ -8,8 +8,13 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
   const { html, urls } = await page.evaluate(() => {
     const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u; } };
     const css = [];
+    const inSheet = (text, base) => text.replace(/url\((['"]?)([^'")]+)\1\)/g, (m, q, u) => {
+      if (u.startsWith("data:") || u.startsWith("#")) return m;
+      try { return `url("${new URL(u, base).href}")`; } catch { return m; }
+    });
     for (const sh of document.styleSheets) {
-      try { css.push([...sh.cssRules].map((r) => r.cssText).join("\n")); }
+      // url() in a stylesheet is relative to the stylesheet, not the page (fonts live next to the CSS)
+      try { css.push(inSheet([...sh.cssRules].map((r) => r.cssText).join("\n"), sh.href || location.href)); }
       catch { if (sh.href) css.push(`@import url("${sh.href}");`); }
     }
     // freeze form state and canvases into attributes before cloning

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Pin, Tool } from "./Canvas";
+import { createPortal } from "react-dom";
+import { pickable, picks, type Box, type Pin, type Tool } from "./Canvas";
 import { Icon } from "./icons";
 import type { Project, Screen, Wall } from "./types";
 
@@ -7,6 +8,10 @@ type Compare = "off" | "side" | "swipe";
 type Props = {
   wall: Wall; projects: Project[]; screenId: string | null; tool: Tool; rev: number; pins: Pin[]; fit: boolean;
   selected: { screenId: string; el: Element } | null;
+  /** where the page list goes: the board's left panel */
+  slot: HTMLElement | null;
+  /** a note being written or edited, drawn under this box */
+  composer: { screenId: string; box: Box; node: React.ReactNode } | null;
   onNavigate: (id: string) => void;
   onFrame: (key: string, screenId: string, doc: Document | null) => void;
   onPick: (screenId: string, el: Element | null) => void;
@@ -15,12 +20,12 @@ type Props = {
 
 const pathOf = (url: string) => { try { const u = new URL(url); return u.pathname; } catch { return url; } };
 const routeOf = (url: string) => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } };
-const MARK = "[data-pw-mark] [data-pinwall-orig]{outline:2px dashed #ff5b2e !important;outline-offset:2px !important}";
+const MARK = "[data-pw-mark] [data-puzo-orig]{outline:2px dashed #ec003f !important;outline-offset:2px !important}";
 
 /** The captured app as an app: one screen at a time in a browser frame. Links go where they would
  *  in the real app (to the captured screen for that route), each route's captured states can be
  *  loaded, and the screen can be compared with the original or with another state. */
-export function AppView({ wall, projects, screenId, tool, rev, pins, fit, selected, onNavigate, onFrame, onPick, onScale }: Props) {
+export function AppView({ wall, projects, screenId, tool, rev, pins, fit, selected, slot, composer, onNavigate, onFrame, onPick, onScale }: Props) {
   const screen = wall.screens.find((s) => s.id === screenId && s.snapshot) ?? wall.screens.find((s) => s.snapshot)!;
   const project = screen.project;
   const [compare, setCompare] = useState<Compare>("off");
@@ -62,13 +67,13 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
   const latest = useRef({ tool, onPick, go }); latest.current = { tool, onPick, go };
   const [hover, setHover] = useState<Element | null>(null);
   const bind = useCallback((iframe: HTMLIFrameElement, id: string) => {
-    const w = iframe.contentWindow as (Window & { __pinwallApp?: boolean }) | null;
+    const w = iframe.contentWindow as (Window & { __puzoApp?: boolean }) | null;
     const doc = iframe.contentDocument;
     if (!w || !doc) return;
     onFrame(`app:${id}`, id, doc);
-    if (!doc.getElementById("pinwall-mark")) { const st = doc.createElement("style"); st.id = "pinwall-mark"; st.textContent = MARK; doc.head.appendChild(st); }
-    if (w.__pinwallApp) return;
-    w.__pinwallApp = true;
+    if (!doc.getElementById("puzo-mark")) { const st = doc.createElement("style"); st.id = "puzo-mark"; st.textContent = MARK; doc.head.appendChild(st); }
+    if (w.__puzoApp) return;
+    w.__puzoApp = true;
     w.addEventListener("click", (e) => {
       const { tool: t, onPick: pick, go: nav } = latest.current;
       const target = e.target as Element;
@@ -77,9 +82,11 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
         if (a) { e.preventDefault(); e.stopPropagation(); nav(a.getAttribute("href")!); }
         return;
       }
-      if (t === "select") { e.preventDefault(); e.stopPropagation(); }
-      pick(id, target);
+      if (!picks(t)) return;
+      e.preventDefault(); e.stopPropagation();
+      pick(id, pickable(target));
     }, true);
+    w.addEventListener("mousedown", (e) => { if (picks(latest.current.tool)) e.preventDefault(); }, true);
     w.addEventListener("wheel", (e) => {
       // inner scroll panels of the page still scroll themselves; everything else scrolls the browser view
       let n = e.target as Element | null;
@@ -91,12 +98,12 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
       e.preventDefault();
       area.current?.scrollBy({ left: e.deltaX, top: e.deltaY });
     }, { passive: false });
-    w.addEventListener("mousemove", (e) => { if (latest.current.tool === "select") setHover(e.target as Element); });
+    w.addEventListener("mousemove", (e) => { if (picks(latest.current.tool)) setHover(pickable(e.target)); });
     w.addEventListener("mouseleave", () => setHover(null));
   }, [onFrame]);
   useEffect(() => () => onFrame(`app:${screen.id}`, screen.id, null), [screen.id, onFrame]);
   useEffect(() => () => onFrame(`cmp:${other.id}`, other.id, null), [other.id, against, onFrame]);
-  useEffect(() => { if (tool !== "select") setHover(null); }, [tool]);
+  useEffect(() => { if (!picks(tool)) setHover(null); }, [tool]);
   const [doc, setDoc] = useState<Document | null>(null);
   useEffect(() => { doc?.documentElement.toggleAttribute("data-pw-mark", compare !== "off"); }, [doc, compare, rev]);
 
@@ -123,7 +130,7 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
 
   return (
     <div className="appview" data-feedback-toolbar>
-      <aside className="app-pages" data-feedback-toolbar>
+      {slot && createPortal(<div className="app-pages">
         <label className="app-project">
           <select value={project} aria-label="App"
             onChange={(e) => { const first = wall.screens.find((s) => s.project === e.target.value && s.snapshot); if (first) onNavigate(first.id); }}>
@@ -147,7 +154,7 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
             </section>
           ))}
         </nav>
-      </aside>
+      </div>, slot)}
 
       <section className="browser">
         <header className="browser-bar" data-feedback-toolbar>
@@ -155,9 +162,9 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
           <button className="icon-button small" onClick={() => history.forward()} aria-label="Forward" title="Forward"><Icon name="forward" size={16} /></button>
           <form className="url" onSubmit={(e) => { e.preventDefault(); go(url); }}>
             <Icon name="search" size={14} />
-            <input value={url} onChange={(e) => setUrl(e.target.value)} list="pinwall-routes" spellCheck={false} aria-label="Address"
+            <input value={url} onChange={(e) => setUrl(e.target.value)} list="puzo-routes" spellCheck={false} aria-label="Address"
               onFocus={(e) => e.currentTarget.select()} onKeyDown={(e) => e.stopPropagation()} />
-            <datalist id="pinwall-routes">{routes.map((r) => <option key={r} value={r} />)}</datalist>
+            <datalist id="puzo-routes">{routes.map((r) => <option key={r} value={r} />)}</datalist>
           </form>
           <label className="bar-select" title="Captured states of this page">
             <span className="bar-select-k">State</span>
@@ -203,6 +210,9 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
                 <span key={p.id} className="pin flat" style={{ left: (p.box.x + p.box.width) * scale, top: p.box.y * scale }}><span>{p.label}</span></span>
               ))}
             </div>
+            {composer?.screenId === screen.id && (
+              <div className="composer flat" style={{ left: offset + composer.box.x * scale, top: (composer.box.y + composer.box.height) * scale }}>{composer.node}</div>
+            )}
             {compare === "swipe" && (
               <div className="swipe" style={{ left: `${swipe * 100}%` }} data-feedback-toolbar
                 onPointerDown={(e) => {

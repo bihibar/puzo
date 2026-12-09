@@ -1,0 +1,56 @@
+# Puzo
+
+Every screen of your app on one canvas. Mark up what should change, then let Claude Code make the changes and open the pull request, or copy one prompt for any coding agent.
+
+Puzo is free and runs on your own computer, next to your code, with your own Claude (subscription or API key, whichever Claude Code is signed in with). Your code, screens and credentials never leave your machine.
+
+## Use it
+
+In a project that is a git repository:
+
+```bash
+npx puzo
+```
+
+That starts Puzo for the project and opens its canvas. From there:
+
+1. **Map screens with Claude.** Claude Code reads the repository, finds its screens and captures them. It only writes inside `.puzo/`.
+2. **Mark them up.** Select an element to change its styles and tokens (V), leave a note on it (C), or measure and change its padding and gaps (R).
+3. **Start changes.** Claude Code makes the changes on a copy of your last commit, on its own branch, so the folder you are working in is never touched. **Open pull request** pushes that branch. Nothing is pushed before you ask.
+
+`Copy prompt` gives you the same instructions as text, for any other agent.
+
+Everything Puzo keeps is in `.puzo/` inside the project. That folder ignores itself, so it never shows up in git.
+
+Until the package is published to npm, run `npm link` once in this repository, then use `puzo` instead of `npx puzo`.
+
+## What is in this repository
+
+| Path | What it is |
+| --- | --- |
+| `bin/puzo.mjs` | The command. `puzo` connects a repository, `puzo open <dir>` shows a wall folder on its own. |
+| `src/server.mjs` | The local server: the board, the wall's files, and the API the board uses. |
+| `src/runs.mjs` | Runs Claude Code for "Map screens" and "Start changes". |
+| `src/capture.mjs` | `puzo/capture`: save screens from a Playwright script. |
+| `board/` | The canvas (Vite + React), built into `dist/`. |
+| `web/` | The web app (Next.js): sign-in, onboarding, projects. See `web/README.md`. |
+
+## Develop
+
+```bash
+npm install
+npm run build        # builds the board into dist/
+npm run typecheck
+node bin/puzo.mjs    # run the companion from source, inside any repository
+```
+
+`PUZO_APP_URL` sets which web app the companion opens (default `http://localhost:3000`). `PUZO_CLAUDE_BIN` points at a different Claude Code binary.
+
+## How the local server stays safe
+
+It can start an agent on your code, so it trusts very little:
+
+- It listens on `127.0.0.1` only and rejects requests whose `Host` isn't localhost.
+- Anything that changes state must come from the board itself. Other websites can't start runs, edit notes or read responses.
+- Only the Puzo web app and pages on your own machine may show the board in a frame or read its status.
+- Claude Code runs with file edits accepted. For shell commands Puzo allows the project's own package scripts and read-only git; Claude Code's own rules and your Claude Code settings still apply on top, so it can also run what those allow (for example reading files).

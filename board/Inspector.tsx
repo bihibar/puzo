@@ -12,13 +12,13 @@ type Props = {
   onProp: (prop: string, value: string, token?: string) => void;
   onToken: (name: string, value: string) => void;
   onVariant: (root: Element, axis: string, edit: VariantEdit) => void;
-  onReset: () => void; onClose: () => void; onComment?: () => void;
+  onReset: () => void; onClose: () => void; onSelect: (el: Element) => void;
   component: Element; states: StateId[]; state: StateId; onState: (s: StateId) => void;
 };
 
 /** The selected element's styles, Figma's right panel style. Each value edits this element only;
  *  where the value comes from a design token, the token can be opened and changed everywhere. */
-export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, rev, onProp, onToken, onVariant, onReset, onClose, component, states, state, onState }: Props) {
+export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, rev, onProp, onToken, onVariant, onReset, onClose, onSelect, component, states, state, onState }: Props) {
   const html = el as HTMLElement;
   const { label, text } = labelOf(el);
   const matches = useMemo(() => (tokens.length ? matchTokens(html, tokens) : {}), [html, tokens, rev]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -26,13 +26,20 @@ export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, re
   useEffect(() => setOpen(null), [el]);
   const byName = useMemo(() => new Map(tokens.map((t) => [t.name, t])), [tokens]);
   const r = html.getBoundingClientRect();
+  const parents: Element[] = [];
+  for (let a = el.parentElement; a && a.tagName !== "HTML" && parents.length < 3; a = a.parentElement) parents.unshift(a);
   const comp = useMemo(() => variantsFor(el), [el, rev, tweaks]); // eslint-disable-line react-hooks/exhaustive-deps
   const original = comp ? tweaks.elements.find((t) => t.variants && t.screenId === screenId && !t.state && el.ownerDocument.querySelector(t.selector) === comp.root)?.variants ?? {} : {};
 
   return (
-    <aside className="inspector" data-feedback-toolbar aria-label="Selected element">
+    <section className="inspector" aria-label="Selected element">
       <header className="inspector-head">
         <div className="inspector-title">
+          {parents.length > 0 && (
+            <nav className="crumbs" aria-label="Inside">
+              {parents.map((a, i) => <button key={i} onClick={() => onSelect(a)} title="Select this parent (Shift+Enter goes up one)">{a.tagName.toLowerCase()}</button>)}
+            </nav>
+          )}
           <strong>{label}</strong>
           {text && <span className="inspector-text">{text}</span>}
           <span className="inspector-where">{screenName} · {Math.round(r.width)} × {Math.round(r.height)}</span>
@@ -91,25 +98,24 @@ export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, re
                 const tok = tokName ? byName.get(tokName) : undefined;
                 const tokenEdit = tok ? tweaks.tokens[tok.name] : undefined;
                 return (
-                  <div key={row.prop} className="prop">
-                    <div className="prop-row">
-                      <span className="prop-label">{row.label}{edited[row.prop] ? <span className="dot" title="Changed on this element" /> : null}</span>
-                      <Field kind={row.kind} label={row.label} preview={value} scope={el}
-                        // a token picked here reads as var(--token), so the link shows and the swatch highlights
-                        value={/^var\(/.test((edited[row.prop] as { to?: string } | undefined)?.to ?? "") ? (edited[row.prop] as { to: string }).to : value}
-                        onCommit={(v) => onProp(row.prop, v, tok?.name)} />
-                    </div>
+                  <div key={row.prop} className="prop-row" data-bound={(row.tokens && !!tok) || undefined}>
+                    <span className="prop-label">{row.label}{edited[row.prop] ? <span className="dot" title="Changed on this element" /> : null}</span>
+                    <Field kind={row.kind} label={row.label} preview={value} scope={el}
+                      // a token picked here reads as var(--token), so the link shows and the swatch highlights
+                      value={/^var\(/.test((edited[row.prop] as { to?: string } | undefined)?.to ?? "") ? (edited[row.prop] as { to: string }).to : value}
+                      onCommit={(v) => onProp(row.prop, v, tok?.name)} />
+                    {/* the token sits beside the value, the way Figma shows a variable */}
                     {row.tokens && (tok ? (
                       <button className="token-chip" data-open={open?.prop === row.prop || undefined} data-edited={!!tokenEdit || undefined}
                         onClick={(e) => { const t = e.currentTarget; setOpen((o) => (o?.prop === row.prop ? null : { prop: row.prop, anchor: t })); }}
-                        aria-expanded={open?.prop === row.prop} title="Switch token or change its value">
-                        <Icon name="palette" size={13} />{tok.name.slice(2)}
+                        aria-expanded={open?.prop === row.prop} title={`${tok.name.slice(2)}: switch token or change its value`}>
+                        <Icon name="hexagon" size={13} /><span>{tok.name.slice(2)}</span>
                       </button>
                     ) : row.kind !== "color" && (
-                      <button className="token-chip token-chip-add" data-open={open?.prop === row.prop || undefined}
+                      <button className="token-add" data-open={open?.prop === row.prop || undefined}
                         onClick={(e) => { const t = e.currentTarget; setOpen((o) => (o?.prop === row.prop ? null : { prop: row.prop, anchor: t })); }}
-                        aria-expanded={open?.prop === row.prop} title="Use a design token">
-                        <Icon name="plus" size={12} />Use a token
+                        aria-expanded={open?.prop === row.prop} aria-label={`Use a design token for ${row.label.toLowerCase()}`} title="Use a design token">
+                        <Icon name="hexagon" size={14} />
                       </button>
                     ))}
                     {row.tokens && open?.prop === row.prop && (
@@ -132,7 +138,7 @@ export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, re
           <button className="ghost" onClick={onReset}><Icon name="undo" size={15} />Reset this element</button>
         </footer>
       )}
-    </aside>
+    </section>
   );
 }
 

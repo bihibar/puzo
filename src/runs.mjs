@@ -1,0 +1,219 @@
+// Runs Claude Code on this machine for the board: one job at a time, with the person's own Claude.
+//
+//   changes  works on a git worktree (a copy of the last commit, on its own branch), so the
+//            folder you are working in is never touched. Opening the pull request is a second,
+//            separate step: nothing is pushed until it is asked for.
+//   map      finds the app's screens and captures them into the wall. It runs in the repository
+//            itself (it needs the dev server) but is told to write only inside .puzo/.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { sh } from "./repo.mjs";
+import { mapPrompt } from "./prompts.mjs";
+
+const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.mjs");
+
+// Claude Code runs headless here, so it can only use what is allowed up front. Edits are
+// accepted (they land in the worktree, or in .puzo/); shell commands are limited to the
+// project's own scripts and read-only git.
+const SCRIPTS = ["Bash(npm run:*)", "Bash(npm test:*)", "Bash(npm ci:*)", "Bash(npm install:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(bun:*)"];
+const CHANGES = [...SCRIPTS, "Bash(npx tsc:*)", "Bash(npx eslint:*)", "Bash(npx prettier:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"];
+const MAPPING = [...SCRIPTS, "Bash(node .puzo/capture.mjs:*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
+
+const first = (s, n = 160) => { const l = String(s ?? "").trim().split("\n")[0]; return l.length > n ? `${l.slice(0, n - 1)}…` : l; };
+const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).pop() || "";
+const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+
+export class RunError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+
+export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
+  let run = null;
+  let child = null;
+  let busy = false; // true until the last job's process and cleanup have fully finished
+
+  const note = (text) => { if (!run || !text) return; run.activity.push({ at: Date.now(), text }); if (run.activity.length > 300) run.activity.shift(); };
+  const end = (status, error) => { if (!run) return; run.status = status; run.endedAt = Date.now(); if (error) run.error = error; child = null; };
+  const view = () => (run ? { ...run, activity: run.activity.slice(-30) } : null);
+  const rel = (cwd, p) => { const r = path.relative(cwd, String(p ?? "")); return r && !r.startsWith("..") ? r : String(p ?? ""); };
+
+  function describe(cwd, name, input = {}) {
+    if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(name)) return `Editing ${rel(cwd, input.file_path ?? input.notebook_path)}`;
+    if (name === "Read") return `Reading ${rel(cwd, input.file_path)}`;
+    if (name === "Bash") return `Running ${first(input.command, 90)}`;
+    if (name === "Grep") return `Searching for "${first(input.pattern, 60)}"`;
+    if (name === "Glob") return `Looking for ${first(input.pattern, 60)}`;
+    return null; // planning and bookkeeping tools aren't worth a line
+  }
+
+  /** Starts Claude Code in `cwd` and follows its stream. Resolves when it exits. */
+  function launch(cwd, prompt, allowed, extra = []) {
+    return new Promise((resolve) => {
+      const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", ...allowed, ...extra];
+      let buf = "", err = "";
+      try { child = spawn(claudeBin, args, { cwd, stdio: ["pipe", "pipe", "pipe"] }); }
+      catch (e) { return resolve({ code: 1, err: String(e?.message || e) }); }
+      child.on("error", (e) => resolve({ code: 1, err: String(e?.message || e) }));
+      child.stdin.on("error", () => {});
+      child.stdin.end(prompt);
+      child.stdout.on("data", (d) => {
+        buf += d;
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line) continue;
+          let ev; try { ev = JSON.parse(line); } catch { continue; }
+          if (ev.type === "assistant") {
+            for (const b of ev.message?.content ?? []) {
+              if (b.type === "text") note(first(b.text));
+              else if (b.type === "tool_use") note(describe(cwd, b.name, b.input));
+            }
+          } else if (ev.type === "result" && run) {
+            run.report = typeof ev.result === "string" ? ev.result : "";
+            run.failedInside = !!ev.is_error;
+            if (typeof ev.total_cost_usd === "number") run.cost = ev.total_cost_usd;
+          }
+        }
+      });
+      child.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+      child.on("close", (code) => resolve({ code: code ?? 1, err }));
+    });
+  }
+
+  const worktree = () => path.join(repo.root, ".puzo", "runs", run.id);
+  async function dropWorktree(andBranch) {
+    const wt = worktree();
+    await sh("git", ["worktree", "remove", "--force", wt], { cwd: repo.root });
+    if (andBranch) await sh("git", ["branch", "-D", run.branch], { cwd: repo.root });
+  }
+
+  async function changes(prompt) {
+    const wt = worktree();
+    fs.mkdirSync(path.dirname(wt), { recursive: true });
+    const head = await sh("git", ["rev-parse", "--short", "HEAD"], { cwd: repo.root });
+    const add = await sh("git", ["worktree", "add", "-b", run.branch, wt, "HEAD"], { cwd: repo.root });
+    if (!add.ok) return end("failed", `Couldn't make a working copy: ${lastLine(add.stderr)}`);
+    note(`Working on a copy of your last commit (${head.stdout}), on branch ${run.branch}`);
+    const dirty = await sh("git", ["status", "--porcelain"], { cwd: repo.root });
+    if (dirty.stdout) note("Uncommitted changes in your folder are not part of this run");
+    if (run.status !== "running") return dropWorktree(true);
+
+    const out = await launch(wt, prompt, CHANGES, ["--add-dir", wallDir]);
+    if (run.status === "cancelled") return dropWorktree(true);
+    if (out.code !== 0 || run.failedInside) return end("failed", first(run.report || lastLine(out.err) || `Claude Code stopped with code ${out.code}`, 400));
+
+    await sh("git", ["add", "-A"], { cwd: wt });
+    const diff = await sh("git", ["diff", "--cached", "--name-status"], { cwd: wt });
+    run.files = diff.stdout.split("\n").filter(Boolean).map((l) => { const [s, ...p] = l.split("\t"); return { status: s[0], path: p.pop() }; });
+    if (run.files.length) {
+      const message = [`${run.label || "UI changes"}`, "", "Made with Puzo."].join("\n");
+      let commit = await sh("git", ["commit", "-m", message], { cwd: wt });
+      if (!commit.ok) {
+        // The copy has no installed dependencies, so hooks that need them can't pass here.
+        commit = await sh("git", ["commit", "--no-verify", "-m", message], { cwd: wt });
+        if (commit.ok) note("Your commit hooks couldn't run in the copy, so this commit skipped them. CI still runs on the pull request.");
+      }
+      if (!commit.ok) return end("failed", `Couldn't commit the changes: ${lastLine(commit.stderr)}`);
+    }
+    note(run.files.length ? `Changed ${run.files.length} file${run.files.length === 1 ? "" : "s"}` : "Nothing needed changing");
+    end("done");
+  }
+
+  async function map() {
+    const dir = path.join(repo.root, ".puzo");
+    // Playwright goes into .puzo/, never into the app's own dependencies. The package.json
+    // must exist first, or npm would walk up and install into the app.
+    if (!fs.existsSync(path.join(dir, "package.json"))) fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ private: true, type: "module" }, null, 2));
+    if (!fs.existsSync(path.join(dir, "node_modules", "playwright"))) {
+      note("Installing Playwright in .puzo (first time only)");
+      const i = await sh("npm", ["install", "--no-audit", "--no-fund", "playwright"], { cwd: dir });
+      if (!i.ok) return end("failed", `Couldn't install Playwright: ${lastLine(i.stderr)}`);
+    }
+    if (run.status !== "running") return;
+    note("Checking the browser Playwright needs");
+    const b = await sh("npx", ["playwright", "install", "chromium"], { cwd: dir });
+    if (!b.ok) return end("failed", `Couldn't install Chromium: ${lastLine(b.stderr)}`);
+    if (run.status !== "running") return;
+
+    note("Claude is reading the repository");
+    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE }), MAPPING);
+    if (run.status === "cancelled") return;
+    const sdir = path.join(wallDir, "screens");
+    run.screens = fs.existsSync(sdir) ? fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).length : 0;
+    if (out.code !== 0 || run.failedInside) return end("failed", first(run.report || lastLine(out.err) || `Claude Code stopped with code ${out.code}`, 400));
+    if (!run.screens) return end("failed", "Claude finished but no screens were captured. Its report says why.");
+    note(`Captured ${run.screens} screen${run.screens === 1 ? "" : "s"}`);
+    end("done");
+  }
+
+  function begin(kind, label) {
+    if (!tools.claude.available) throw new RunError(412, "Claude Code isn't installed on this computer.");
+    if (run?.status === "running") throw new RunError(409, "Claude is already working. Wait for it to finish or cancel it.");
+    if (busy) throw new RunError(409, "The last run is still stopping. Try again in a moment.");
+    const id = stamp();
+    run = { id, kind, label: label || "", status: "running", startedAt: Date.now(), activity: [], report: "", files: [], pr: null, branch: kind === "changes" ? `puzo/${id}` : null };
+  }
+
+  return {
+    current: view,
+
+    startChanges({ prompt, label }) {
+      if (!String(prompt || "").trim()) throw new RunError(400, "There are no changes to make yet.");
+      begin("changes", first(label, 120));
+      busy = true;
+      changes(String(prompt)).catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
+      return view();
+    },
+
+    startMap() {
+      begin("map", "Map screens");
+      busy = true;
+      map().catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
+      return view();
+    },
+
+    cancel() {
+      if (run?.status !== "running") return view();
+      run.status = "cancelled"; run.endedAt = Date.now();
+      child?.kill("SIGTERM");
+      return view();
+    },
+
+    /** Pushes the branch and opens the pull request. Runs in the background: poll `current()`. */
+    openPullRequest() {
+      if (!run || run.kind !== "changes" || run.status !== "done" || !run.files.length) throw new RunError(409, "There are no finished changes to open a pull request for.");
+      if (!repo.hasRemote) throw new RunError(412, "This repository has no remote called origin to push to.");
+      if (run.pr?.status === "opening" || run.pr?.url) return view();
+      run.pr = { status: "opening" };
+      (async () => {
+        const wt = worktree();
+        const push = await sh("git", ["push", "-u", "origin", run.branch], { cwd: wt });
+        if (!push.ok) { run.pr = { status: "failed", error: `Couldn't push the branch: ${first(lastLine(push.stderr), 240)}` }; return; }
+        // Aim at the branch you were on when it exists on GitHub; otherwise GitHub's default.
+        const base = repo.branch && repo.branch !== "HEAD" && (await sh("git", ["ls-remote", "--exit-code", "--heads", "origin", repo.branch], { cwd: wt })).ok ? repo.branch : null;
+        const compare = repo.fullName ? `https://github.com/${repo.fullName}/compare/${base ? `${base}...` : ""}${run.branch}?expand=1` : null;
+        if (tools.gh.available && repo.fullName) {
+          const body = [run.report || "", "", "---", "Made with Puzo."].join("\n").trim();
+          const pr = await sh("gh", ["pr", "create", "--head", run.branch, ...(base ? ["--base", base] : []), "--title", run.label || "UI changes", "--body", body], { cwd: wt });
+          const url = pr.stdout.match(/https:\/\/\S+/)?.[0];
+          if (pr.ok && url) run.pr = { status: "open", url };
+          else run.pr = compare ? { status: "pushed", url: compare, error: `GitHub's CLI couldn't open it: ${first(lastLine(pr.stderr), 200)}` } : { status: "failed", error: first(lastLine(pr.stderr), 240) };
+        } else {
+          run.pr = compare ? { status: "pushed", url: compare } : { status: "pushed", url: null };
+        }
+        await dropWorktree(false); // the branch is on GitHub now; the local copy has done its job
+      })().catch((e) => { run.pr = { status: "failed", error: String(e?.message || e) }; });
+      return view();
+    },
+
+    /** Clears a finished run from the board. The branch is kept, so no work is lost. */
+    async dismiss() {
+      if (!run || run.status === "running" || busy || run.pr?.status === "opening") return view();
+      if (run.kind === "changes" && run.pr?.status !== "open" && run.pr?.status !== "pushed") await dropWorktree(run.status !== "done" || !run.files.length);
+      run = null;
+      return null;
+    },
+  };
+}

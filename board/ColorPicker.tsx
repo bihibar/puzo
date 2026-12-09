@@ -23,7 +23,7 @@ export function useScopedSwatches(scope?: Element | null): Swatch[] {
   }, [scope, swatches]);
 }
 type View = "grid" | "list";
-const VIEW = "pinwall-swatch-view";
+const VIEW = "puzo-swatch-view";
 // Tailwind's own order, so the primitive grid reads like a palette
 const FAMILIES = ["named", "slate", "gray", "zinc", "neutral", "stone", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose"];
 const famRank = (f = "named") => { const i = FAMILIES.indexOf(f); return i < 0 ? FAMILIES.length : i; };
@@ -31,7 +31,7 @@ const short = (n: string) => n.replace(/^--(color-)?/, "");
 /** Colour tokens offered as swatches; picking one writes var(--token), so the link to the token stays. */
 export const SwatchContext = createContext<Swatch[]>([]);
 
-const PREF = "pinwall-color-format";
+const PREF = "puzo-color-format";
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 type Props = { value: string; preview?: string; onChange: (css: string) => void; self?: string; scope?: Element | null };

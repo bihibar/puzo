@@ -69,11 +69,11 @@ function ensureStateRules(doc: Document) {
     }
   };
   for (const sheet of Array.from(doc.styleSheets)) {
-    if ((sheet.ownerNode as Element | null)?.id?.startsWith("pinwall-")) continue;
+    if ((sheet.ownerNode as Element | null)?.id?.startsWith("puzo-")) continue;
     try { walk(sheet.cssRules, [], null); } catch { /* cross-origin */ }
   }
   const st = doc.createElement("style");
-  st.id = "pinwall-states";
+  st.id = "puzo-states";
   st.textContent = out.join("\n");
   (doc.head ?? doc.documentElement).appendChild(st);
 }

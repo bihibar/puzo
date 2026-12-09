@@ -1,5 +1,3 @@
-import type { Annotation } from "agentation";
-
 export type Screen = {
   id: string;
   project: string;
@@ -14,6 +12,8 @@ export type Screen = {
   dpr: number;
   snapshot: boolean;
   order: number;
+  /** When it was captured (ms since epoch). Missing on walls made before this was recorded. */
+  at?: number;
 };
 
 export type Wall = { name: string; dir: string; projects: string[]; screens: Screen[] };
@@ -21,7 +21,20 @@ export type Wall = { name: string; dir: string; projects: string[]; screens: Scr
 export type Topic = { name: string; caption: string; screens: Screen[] };
 export type Project = { name: string; topics: Topic[] };
 
-export type Note = Annotation & { screenBox?: { x: number; y: number; width: number; height: number } };
+type Box = { x: number; y: number; width: number; height: number };
+
+/** A note pinned to an element of a captured screen. Boxes are in the screen's own CSS pixels. */
+export type Note = {
+  id: string; x: number; y: number; comment: string; timestamp: number;
+  /** how the element is named, e.g. `button "Save"` */
+  element: string;
+  /** a selector that finds it in the captured HTML */
+  elementPath: string;
+  screenBox?: Box; boundingBox?: Box;
+  selectedText?: string; nearbyText?: string; cssClasses?: string; accessibility?: string;
+  // filled in by older walls, whose notes were taken on the live app
+  frame?: { boundingBox: Box }; reactComponents?: string; sourceFile?: string;
+};
 export type Notes = Record<string, Note[]>;
 
 export function group(wall: Wall): Project[] {

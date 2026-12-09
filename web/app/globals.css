@@ -1,0 +1,350 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ==========================================================================
+   Puzo design system
+
+   1. Primitives  raw values. Never used directly in components.
+   2. Semantic    roles that point at primitives. Components use only these.
+   3. Type        one family (Inter), a fixed scale of type-* utilities.
+   4. Space       a 4px grid plus a few named distances.
+   5. Shape       one radius knob, a tinted shadow scale, motion curves.
+
+   The rendered reference lives at /design-system.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Primitives
+   The palette is rose, mauve and white. Every other Tailwind color is
+   removed so a stray `bg-blue-500` fails to compile instead of shipping.
+   Red, green and amber exist only to carry status.
+   -------------------------------------------------------------------------- */
+@theme static {
+  --color-*: initial;
+
+  --color-white: #fff;
+  --color-black: #000;
+
+  /* Rose: the brand. */
+  --color-rose-50: oklch(96.9% 0.015 12.422);
+  --color-rose-100: oklch(94.1% 0.03 12.58);
+  --color-rose-200: oklch(89.2% 0.058 10.001);
+  --color-rose-300: oklch(81% 0.117 11.638);
+  --color-rose-400: oklch(71.2% 0.194 13.428);
+  --color-rose-500: oklch(64.5% 0.246 16.439);
+  --color-rose-600: oklch(58.6% 0.253 17.585);
+  --color-rose-700: oklch(51.4% 0.222 16.935);
+  --color-rose-800: oklch(45.5% 0.188 13.697);
+  --color-rose-900: oklch(41% 0.159 10.272);
+  --color-rose-950: oklch(27.1% 0.105 12.094);
+
+  /* Mauve: every neutral. Text, lines, fills, dark surfaces. */
+  --color-mauve-50: oklch(98.5% 0 none);
+  --color-mauve-100: oklch(96% 0.003 325.6);
+  --color-mauve-200: oklch(92.2% 0.005 325.62);
+  --color-mauve-300: oklch(86.5% 0.012 325.68);
+  --color-mauve-400: oklch(71.1% 0.019 323.02);
+  --color-mauve-500: oklch(54.2% 0.034 322.5);
+  --color-mauve-600: oklch(43.5% 0.029 321.78);
+  --color-mauve-700: oklch(36.4% 0.029 323.89);
+  --color-mauve-800: oklch(26.3% 0.024 320.12);
+  --color-mauve-900: oklch(21.2% 0.019 322.12);
+  --color-mauve-950: oklch(14.5% 0.008 326);
+
+  /* Status. Only the steps the semantic layer needs. */
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-red-600: oklch(57.7% 0.245 27.325);
+  --color-green-400: oklch(79.2% 0.209 151.711);
+  --color-green-700: oklch(52.7% 0.154 150.069);
+  --color-amber-400: oklch(82.8% 0.189 84.429);
+  --color-amber-700: oklch(55.5% 0.163 48.998);
+
+  /* Elevation, tinted with mauve-950 so shadows sit in the palette. */
+  --shadow-2xs: 0 1px oklch(14.5% 0.008 326 / 0.05);
+  --shadow-xs: 0 1px 2px 0 oklch(14.5% 0.008 326 / 0.05);
+  --shadow-sm:
+    0 1px 2px -1px oklch(14.5% 0.008 326 / 0.08),
+    0 1px 3px 0 oklch(14.5% 0.008 326 / 0.06);
+  --shadow-md:
+    0 2px 4px -2px oklch(14.5% 0.008 326 / 0.06),
+    0 6px 16px -4px oklch(14.5% 0.008 326 / 0.08);
+  --shadow-lg:
+    0 4px 8px -4px oklch(14.5% 0.008 326 / 0.06),
+    0 16px 32px -8px oklch(14.5% 0.008 326 / 0.12);
+  --shadow-xl:
+    0 8px 16px -8px oklch(14.5% 0.008 326 / 0.08),
+    0 32px 64px -16px oklch(14.5% 0.008 326 / 0.18);
+
+  /* Motion. Enter and exit with ease-out, move on screen with ease-in-out. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Space. Everything is a multiple of 4px: `p-4` is 16px. */
+  --spacing: 0.25rem;
+
+  /* Named distances, usable as `gap-stack`, `px-gutter`, `py-section`. */
+  --spacing-control: 0.5rem; /* 8px: icon to label, inside a control. */
+  --spacing-stack: 1rem; /* 16px: between related elements. */
+  --spacing-group: 1.5rem; /* 24px: between groups, card padding. */
+  --spacing-section: 4rem; /* 64px: between page sections. */
+  --spacing-gutter: clamp(1rem, 4vw, 2rem); /* Page side padding. */
+
+  /* Widths, usable as `max-w-form`, `max-w-prose`, `max-w-page`. */
+  --container-form: 25rem;
+  --container-prose: 40rem;
+  --container-page: 70rem;
+}
+
+/* --------------------------------------------------------------------------
+   2. Semantic
+   -------------------------------------------------------------------------- */
+:root {
+  /* Surfaces: white. */
+  --background: var(--color-white);
+  --foreground: var(--color-mauve-950);
+  --card: var(--color-white);
+  --card-foreground: var(--color-mauve-950);
+  --popover: var(--color-white);
+  --popover-foreground: var(--color-mauve-950);
+
+  /* Action: rose. */
+  --primary: var(--color-rose-600);
+  --primary-foreground: var(--color-white);
+  --primary-subtle: var(--color-rose-50);
+  --primary-subtle-foreground: var(--color-rose-700);
+  --ring: var(--color-rose-500);
+
+  /* Accents and quiet fills: mauve. */
+  --secondary: var(--color-mauve-100);
+  --secondary-foreground: var(--color-mauve-900);
+  --muted: var(--color-mauve-100);
+  --muted-foreground: var(--color-mauve-500);
+  --accent: var(--color-mauve-100);
+  --accent-foreground: var(--color-mauve-900);
+
+  /* Lines. */
+  --border: var(--color-mauve-200);
+  --input: var(--color-mauve-200);
+
+  /* Status. */
+  --destructive: var(--color-red-600);
+  --success: var(--color-green-700);
+  --warning: var(--color-amber-700);
+
+  /* Data. */
+  --chart-1: var(--color-rose-300);
+  --chart-2: var(--color-rose-500);
+  --chart-3: var(--color-rose-700);
+  --chart-4: var(--color-mauve-400);
+  --chart-5: var(--color-mauve-600);
+
+  /* Sidebar. */
+  --sidebar: var(--color-mauve-50);
+  --sidebar-foreground: var(--color-mauve-950);
+  --sidebar-primary: var(--color-rose-600);
+  --sidebar-primary-foreground: var(--color-white);
+  --sidebar-accent: var(--color-mauve-100);
+  --sidebar-accent-foreground: var(--color-mauve-900);
+  --sidebar-border: var(--color-mauve-200);
+  --sidebar-ring: var(--color-rose-500);
+
+  /* Shape. One knob: every radius step is a multiple of this. */
+  --radius: 0.625rem;
+
+  /* Motion. */
+  --duration-fast: 120ms; /* Press, hover, color. */
+  --duration-base: 180ms; /* Small things entering or leaving. */
+  --duration-slow: 260ms; /* Panels, step changes. */
+}
+
+.dark {
+  --background: var(--color-mauve-950);
+  --foreground: var(--color-mauve-50);
+  --card: var(--color-mauve-900);
+  --card-foreground: var(--color-mauve-50);
+  --popover: var(--color-mauve-900);
+  --popover-foreground: var(--color-mauve-50);
+
+  --primary: var(--color-rose-400);
+  --primary-foreground: var(--color-rose-950);
+  --primary-subtle: color-mix(in oklch, var(--color-rose-400) 14%, transparent);
+  --primary-subtle-foreground: var(--color-rose-300);
+  --ring: var(--color-rose-400);
+
+  --secondary: var(--color-mauve-800);
+  --secondary-foreground: var(--color-mauve-50);
+  --muted: var(--color-mauve-800);
+  --muted-foreground: var(--color-mauve-400);
+  --accent: var(--color-mauve-800);
+  --accent-foreground: var(--color-mauve-50);
+
+  --border: color-mix(in oklch, var(--color-white) 10%, transparent);
+  --input: color-mix(in oklch, var(--color-white) 15%, transparent);
+
+  --destructive: var(--color-red-400);
+  --success: var(--color-green-400);
+  --warning: var(--color-amber-400);
+
+  --chart-1: var(--color-rose-300);
+  --chart-2: var(--color-rose-400);
+  --chart-3: var(--color-rose-600);
+  --chart-4: var(--color-mauve-300);
+  --chart-5: var(--color-mauve-500);
+
+  --sidebar: var(--color-mauve-900);
+  --sidebar-foreground: var(--color-mauve-50);
+  --sidebar-primary: var(--color-rose-400);
+  --sidebar-primary-foreground: var(--color-rose-950);
+  --sidebar-accent: var(--color-mauve-800);
+  --sidebar-accent-foreground: var(--color-mauve-50);
+  --sidebar-border: color-mix(in oklch, var(--color-white) 10%, transparent);
+  --sidebar-ring: var(--color-rose-400);
+}
+
+@theme inline {
+  /* Type: primary, secondary and heading are all Inter. */
+  --font-sans:
+    var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-heading: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-subtle-foreground: var(--primary-subtle-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Radius scale. At the default knob: 6, 8, 10, 14, 18, 22, 26px. */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* --------------------------------------------------------------------------
+   3. Type scale
+   Utilities, not --text-* keys: cn() reads an unknown text-* class as a
+   color and drops it when it sits next to text-muted-foreground.
+   -------------------------------------------------------------------------- */
+@utility type-display {
+  font-size: clamp(2.125rem, 1.5rem + 2.6vw, 3rem);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.032em;
+}
+
+@utility type-h1 {
+  font-size: clamp(1.625rem, 1.4rem + 1vw, 1.875rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.024em;
+}
+
+@utility type-h2 {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.019em;
+}
+
+@utility type-h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.014em;
+}
+
+@utility type-title {
+  font-size: 0.9375rem;
+  font-weight: 550;
+  line-height: 1.4;
+  letter-spacing: -0.009em;
+}
+
+@utility type-body-lg {
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.6;
+  letter-spacing: -0.011em;
+}
+
+@utility type-body {
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: -0.006em;
+}
+
+@utility type-caption {
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+@utility type-overline {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* --------------------------------------------------------------------------
+   Base
+   -------------------------------------------------------------------------- */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply type-body bg-background text-foreground;
+  }
+
+  ::selection {
+    background: color-mix(in oklch, var(--color-rose-400) 30%, transparent);
+  }
+}

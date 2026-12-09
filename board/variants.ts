@@ -36,7 +36,7 @@ function catalog(doc: Document): Catalog {
     }
   };
   for (const sheet of Array.from(doc.styleSheets)) {
-    if ((sheet.ownerNode as Element | null)?.id?.startsWith("pinwall-")) continue;
+    if ((sheet.ownerNode as Element | null)?.id?.startsWith("puzo-")) continue;
     try { walk(sheet.cssRules); } catch { /* cross-origin */ }
   }
   const c = { blocks, attrs };
@@ -99,7 +99,7 @@ export function variantsFor(el: Element): { root: Element; name: string; axes: A
       if (!known) continue;
       // a modifier the element carries counts even when the CSS has no rule for it (button--md is the default size)
       const mods = new Set(known);
-      const own = [...Array.from(node.classList), ...(node.getAttribute("data-pinwall-cls") ?? "").split(/\s+/)]; // + classes before a swap
+      const own = [...Array.from(node.classList), ...(node.getAttribute("data-puzo-cls") ?? "").split(/\s+/)]; // + classes before a swap
       for (const k of own) if (k.startsWith(`${block}--`)) mods.add(k.slice(block.length + 2));
       const axes = axesOf(block, mods, (m) => node.classList.contains(`${block}--${m}`));
       if (axes.length) return { root: node, name: blockName(block), axes };

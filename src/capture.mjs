@@ -1,6 +1,6 @@
-// pinwall/capture: put screens on a wall from your own Playwright script.
+// puzo/capture: put screens on a wall from your own Playwright script.
 //
-//   import { createWall } from "pinwall/capture";
+//   import { createWall } from "puzo/capture";
 //   const wall = createWall("./wall", { name: "My app" });
 //   await wall.shot(page, { project: "Student", topic: "Home", name: "Home" });
 //
@@ -17,11 +17,13 @@ const SMALL = 360;
 export function createWall(dir, { name, projects } = {}) {
   const root = path.resolve(dir);
   for (const d of ["screens", "snaps", "assets"]) fs.mkdirSync(path.join(root, d), { recursive: true });
-  const cfgFile = path.join(root, "pinwall.json");
-  const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
+  const cfgFile = path.join(root, "puzo.json");
+  // Walls made before the rename keep their settings in pinwall.json: carry them over.
+  const legacy = path.join(root, "pinwall.json");
+  const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : fs.existsSync(legacy) ? JSON.parse(fs.readFileSync(legacy, "utf8")) : {};
   if (name) cfg.name = name;
   if (projects) cfg.projects = projects;
-  fs.writeFileSync(cfgFile, JSON.stringify({ name: "Pinwall", projects: [], ...cfg }, null, 2));
+  fs.writeFileSync(cfgFile, JSON.stringify({ name: "Puzo", projects: [], ...cfg }, null, 2));
   let seq = 0;
   const next = () => Date.now() * 1000 + (seq++ % 1000);
   const idOf = (o) => crypto.createHash("sha1").update([o.project, o.topic, o.name].join("\u0000")).digest("hex").slice(0, 12);
@@ -64,7 +66,7 @@ export function createWall(dir, { name, projects } = {}) {
      * @param o { project, topic, name, caption?, topicCaption?, meta?, fullPage = true, snapshot = true }
      */
     async shot(page, o) {
-      if (!o?.project || !o?.topic || !o?.name) throw new Error("pinwall: a shot needs project, topic and name");
+      if (!o?.project || !o?.topic || !o?.name) throw new Error("puzo: a shot needs project, topic and name");
       const id = o.id || idOf(o);
       const vp = page.viewportSize();
       const dpr = await page.evaluate(() => window.devicePixelRatio || 1);

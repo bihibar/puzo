@@ -3,8 +3,10 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { RunError } from "./runs.mjs";
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
+const VERSION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")).version;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".md": "text/markdown; charset=utf-8", ".ico": "image/x-icon" };
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const body = (req) => new Promise((res, rej) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => res(Buffer.concat(c))); req.on("error", rej); });
@@ -13,7 +15,8 @@ const safe = (s) => /^[\w.-]+$/.test(s);
 const INERT = `<script>(()=>{const stop=e=>{if(e.target.closest&&e.target.closest("a[href],form,button[type=submit]"))e.preventDefault()};addEventListener("click",stop,true);addEventListener("submit",e=>e.preventDefault(),true);addEventListener("auxclick",stop,true)})()</script>`;
 
 export function loadWall(dir) {
-  const cfg = readJSON(path.join(dir, "pinwall.json"), {});
+  // Walls made before the rename keep their settings in pinwall.json.
+  const cfg = readJSON(path.join(dir, "puzo.json"), null) ?? readJSON(path.join(dir, "pinwall.json"), {});
   const sdir = path.join(dir, "screens");
   const screens = fs.existsSync(sdir) ? fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(sdir, f), null)).filter(Boolean) : [];
   screens.sort((a, b) => a.order - b.order);
@@ -22,7 +25,27 @@ export function loadWall(dir) {
   return { name: cfg.name || path.basename(dir), dir, projects: order, screens };
 }
 
-export function serve(dir, port) {
+const LOCAL = /^(localhost|127\.0\.0\.1)$/;
+const originOf = (s) => { try { return new URL(s); } catch { return null; } };
+
+/**
+ * Serves the board and one wall folder on this machine only.
+ *
+ * `opts` is set when the companion runs inside a repository:
+ *   repo, tools  what /api/status reports
+ *   runner       runs Claude Code (see runs.mjs)
+ *   appUrl       the Puzo web app, which may read /api/status and show the board in a frame
+ *
+ * The server can start an agent on your code, so it trusts very little:
+ *   - the Host header must be this server (stops DNS rebinding);
+ *   - anything that changes state must come from the board itself (same origin);
+ *   - other sites can't read responses, and can't put the board in a frame.
+ */
+export function serve(dir, port, opts = {}) {
+  const { repo = null, tools = null, runner = null, appUrl = null } = opts;
+  const app = appUrl ? originOf(appUrl)?.origin : null;
+  // The web app, or any page served from this machine, may read the status.
+  const mayRead = (origin) => { const u = originOf(origin); return !!u && (u.origin === app || (u.protocol === "http:" && LOCAL.test(u.hostname))); };
   const notesFile = path.join(dir, "notes.json");
   const send = (res, code, data, type = "application/json") => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data)); };
   const file = (res, f, immutable) => {
@@ -32,8 +55,50 @@ export function serve(dir, port) {
   };
   const server = http.createServer(async (req, res) => {
     try {
+      const self = server.address().port;
+      const host = originOf(`http://${req.headers.host}`);
+      if (!host || !LOCAL.test(host.hostname) || Number(host.port || 80) !== self) return send(res, 403, { error: "This server only answers on localhost." });
+      const origin = req.headers.origin;
+      const sameOrigin = !!origin && originOf(origin)?.host === host.host;
+      res.setHeader("content-security-policy", `frame-ancestors 'self' http://localhost:* http://127.0.0.1:*${app ? ` ${app}` : ""}`);
+      res.setHeader("x-content-type-options", "nosniff");
+
       const url = new URL(req.url, "http://x");
       const p = decodeURIComponent(url.pathname);
+
+      if (p === "/api/status") {
+        if (origin && mayRead(origin)) { res.setHeader("access-control-allow-origin", origin); res.setHeader("vary", "origin"); }
+        if (req.method === "OPTIONS") { res.setHeader("access-control-allow-private-network", "true"); res.setHeader("access-control-allow-methods", "GET"); return send(res, 204, ""); }
+        const wall = loadWall(dir);
+        return send(res, 200, {
+          app: "puzo", version: VERSION,
+          appUrl: app,
+          repo: repo && { name: repo.name, fullName: repo.fullName, branch: repo.branch, hasRemote: repo.hasRemote },
+          wall: { name: wall.name, screens: wall.screens.length, cover: wall.screens[0]?.id ?? null },
+          claude: tools?.claude ?? { available: false, version: null },
+          canRun: !!runner && !!tools?.claude.available,
+          run: runner?.current() ?? null,
+        });
+      }
+
+      if (req.method !== "GET" && req.method !== "HEAD" && !sameOrigin) return send(res, 403, { error: "Only the board itself can change things." });
+
+      if (p === "/api/run" && req.method === "GET") return send(res, 200, { run: runner?.current() ?? null });
+      if (p.startsWith("/api/run") && req.method === "POST") {
+        if (!runner) return send(res, 412, { error: "Start Puzo inside a git repository to run Claude from here." });
+        try {
+          if (p === "/api/run") return send(res, 200, { run: runner.startChanges(JSON.parse((await body(req)).toString() || "{}")) });
+          if (p === "/api/run/map") return send(res, 200, { run: runner.startMap() });
+          if (p === "/api/run/cancel") return send(res, 200, { run: runner.cancel() });
+          if (p === "/api/run/pr") return send(res, 200, { run: runner.openPullRequest() });
+          if (p === "/api/run/dismiss") return send(res, 200, { run: await runner.dismiss() });
+        } catch (e) {
+          if (e instanceof RunError) return send(res, e.code, { error: e.message });
+          throw e;
+        }
+        return send(res, 404, { error: "not found" });
+      }
+
       if (p === "/api/wall") return send(res, 200, loadWall(dir));
       const tweaksFile = path.join(dir, "tweaks.json");
       if (p === "/api/tweaks" && req.method === "GET") return send(res, 200, readJSON(tweaksFile, { tokens: {}, elements: [] }));

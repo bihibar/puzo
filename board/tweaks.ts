@@ -1,6 +1,6 @@
 import { stateSelector } from "./states";
 
-// Design tokens read straight from a captured page's CSS, and the two kinds of change Pinwall can
+// Design tokens read straight from a captured page's CSS, and the two kinds of change Puzo can
 // make to them: a token edit (applies to every screen) and an element tweak (one element, one screen).
 
 import { applyVariant, type VariantEdit } from "./variants";
@@ -72,7 +72,7 @@ export function readTokens(doc: Document): Token[] {
       if (hasRules(r)) walk(r.cssRules);
     }
   };
-  const own = doc.getElementById("pinwall-tokens") as HTMLStyleElement | null;
+  const own = doc.getElementById("puzo-tokens") as HTMLStyleElement | null;
   for (const sheet of Array.from(doc.styleSheets)) { if (sheet.ownerNode === own) continue; try { walk(sheet.cssRules); } catch { /* cross-origin */ } }
   if (own?.sheet) own.sheet.disabled = true; // read the page's own values, not our edits
   const rootStyle = win.getComputedStyle(doc.documentElement);
@@ -100,28 +100,28 @@ const compareNames = (a: string, b: string) => a.localeCompare(b, undefined, { n
 
 /** Token edits win over every scope that redefines the token, so a change reaches the whole page. */
 export function applyTokens(doc: Document, tokens: Record<string, TokenEdit>) {
-  let s = doc.getElementById("pinwall-tokens") as HTMLStyleElement | null;
-  if (!s) { s = doc.createElement("style"); s.id = "pinwall-tokens"; (doc.head ?? doc.documentElement).appendChild(s); }
+  let s = doc.getElementById("puzo-tokens") as HTMLStyleElement | null;
+  if (!s) { s = doc.createElement("style"); s.id = "puzo-tokens"; (doc.head ?? doc.documentElement).appendChild(s); }
   const body = Object.entries(tokens).map(([n, e]) => `${n}: ${e.to} !important;`).join(" ");
   s.textContent = body ? `:root, :root * { ${body} }` : "";
 }
 
 /** Re-applies one screen's element tweaks, undoing ones that were removed. */
 export function applyElements(doc: Document, list: ElementTweak[]) {
-  for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-pinwall-orig]"))) {
-    const orig = el.getAttribute("data-pinwall-orig")!;
+  for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-puzo-orig]"))) {
+    const orig = el.getAttribute("data-puzo-orig")!;
     if (orig) el.setAttribute("style", orig); else el.removeAttribute("style");
-    el.removeAttribute("data-pinwall-orig");
+    el.removeAttribute("data-puzo-orig");
   }
-  for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-pinwall-cls]"))) {
-    el.setAttribute("class", el.getAttribute("data-pinwall-cls")!);
-    const attrs = JSON.parse(el.getAttribute("data-pinwall-attrs") || "{}") as Record<string, string | null>;
+  for (const el of Array.from(doc.querySelectorAll<HTMLElement>("[data-puzo-cls]"))) {
+    el.setAttribute("class", el.getAttribute("data-puzo-cls")!);
+    const attrs = JSON.parse(el.getAttribute("data-puzo-attrs") || "{}") as Record<string, string | null>;
     for (const [a, v] of Object.entries(attrs)) { if (v === null) el.removeAttribute(a); else el.setAttribute(a, v); }
-    el.removeAttribute("data-pinwall-cls"); el.removeAttribute("data-pinwall-attrs");
+    el.removeAttribute("data-puzo-cls"); el.removeAttribute("data-puzo-attrs");
   }
   // tweaks made while a component was forced into a state only apply in that state
-  let st = doc.getElementById("pinwall-state-tweaks") as HTMLStyleElement | null;
-  if (!st) { st = doc.createElement("style"); st.id = "pinwall-state-tweaks"; (doc.head ?? doc.documentElement).appendChild(st); }
+  let st = doc.getElementById("puzo-state-tweaks") as HTMLStyleElement | null;
+  if (!st) { st = doc.createElement("style"); st.id = "puzo-state-tweaks"; (doc.head ?? doc.documentElement).appendChild(st); }
   st.textContent = list.filter((t) => t.state).map((t) => `${stateSelector(t.selector, t.state!)} { ${Object.entries(t.props).map(([p, e]) => `${p}: ${e.to} !important;`).join(" ")} }`).join("\n");
   for (const t of list) {
     if (t.state) continue;
@@ -130,14 +130,14 @@ export function applyElements(doc: Document, list: ElementTweak[]) {
     if (!el) continue;
     const vs = Object.values(t.variants ?? {});
     if (vs.length) {
-      el.setAttribute("data-pinwall-cls", el.getAttribute("class") ?? "");
+      el.setAttribute("data-puzo-cls", el.getAttribute("class") ?? "");
       const attrs: Record<string, string | null> = {};
       for (const v of vs) if (v.kind === "attr") attrs[v.key] = el.getAttribute(v.key);
-      el.setAttribute("data-pinwall-attrs", JSON.stringify(attrs));
+      el.setAttribute("data-puzo-attrs", JSON.stringify(attrs));
       for (const v of vs) applyVariant(el, v);
     }
     if (!Object.keys(t.props).length) continue;
-    el.setAttribute("data-pinwall-orig", el.getAttribute("style") ?? "");
+    el.setAttribute("data-puzo-orig", el.getAttribute("style") ?? "");
     for (const [p, e] of Object.entries(t.props)) el.style.setProperty(p, e.to, "important");
   }
 }

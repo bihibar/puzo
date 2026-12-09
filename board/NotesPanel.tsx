@@ -3,24 +3,20 @@ import type { ScreenEntries } from "./prompt";
 import type { Tweaks } from "./tweaks";
 
 /** Everything that will go into the prompt: token changes first, then each screen's notes and style changes. */
-export function NotesPanel({ open, list, tweaks, onOpen, onDeleteNote, onDeleteTweak, onResetToken, onTokens, onClose }: {
-  open: boolean; list: ScreenEntries[]; tweaks: Tweaks;
+export function NotesPanel({ list, tweaks, onOpen, onDeleteNote, onDeleteTweak, onResetToken, onTokens }: {
+  list: ScreenEntries[]; tweaks: Tweaks;
   onOpen: (screenId: string, itemId?: string) => void;
   onDeleteNote: (screenId: string, id: string) => void; onDeleteTweak: (id: string) => void;
-  onResetToken: (name: string) => void; onTokens: () => void; onClose: () => void;
+  onResetToken: (name: string) => void; onTokens: () => void;
 }) {
   const tokenEdits = Object.entries(tweaks.tokens);
   const total = list.reduce((n, e) => n + e.items.length, 0) + tokenEdits.length;
   return (
-    <aside className="drawer" data-feedback-toolbar data-open={open || undefined} aria-hidden={!open} inert={!open}>
-      <header className="drawer-head">
-        <h2>Changes <span className="count">{total}</span></h2>
-        <button className="icon-button" onClick={onClose} aria-label="Close changes"><Icon name="x" /></button>
-      </header>
+    <>
       {total === 0 ? (
         <div className="empty">
           <span className="empty-mark"><Icon name="comment" size={22} /></span>
-          <p>Click anything on a screen to leave a note, or change its style on the right.</p>
+          <p>Nothing to send yet. Leave a note on a screen, or change a style or a token.</p>
         </div>
       ) : (
         <ol className="note-groups">
@@ -78,6 +74,6 @@ export function NotesPanel({ open, list, tweaks, onOpen, onDeleteNote, onDeleteT
           ))}
         </ol>
       )}
-    </aside>
+    </>
   );
 }

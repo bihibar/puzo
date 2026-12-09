@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// puzo [--port 4900] [--no-open]              connect this repository to Puzo
+// puzo open [dir] [--port 4900] [--no-open]   show a wall folder on its own
+// puzo help
+import path from "node:path";
+import fs from "node:fs";
+import { spawn } from "node:child_process";
+import { serve, loadWall } from "../src/server.mjs";
+import { repoInfo, findTools } from "../src/repo.mjs";
+import { createRunner } from "../src/runs.mjs";
+
+// TODO(launch): point this at the hosted app once it has an address.
+const APP_URL = (process.env.PUZO_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+
+const argv = process.argv.slice(2);
+const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
+const cmd = argv[0] && !argv[0].startsWith("-") ? argv[0] : "start";
+const say = (s = "") => process.stdout.write(s + "\n");
+const show = (url) => { if (!argv.includes("--no-open")) spawn(process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open", [url], { stdio: "ignore", detached: true }).unref(); };
+
+async function listen(dir, opts) {
+  let port = Number(flag("--port") || process.env.PUZO_PORT || 4900);
+  for (let i = 0; i < 20; i++) { try { await serve(dir, port, opts); return port; } catch (e) { if (e.code !== "EADDRINUSE") throw e; port++; } }
+  throw new Error("No free port between 4900 and 4920.");
+}
+
+if (cmd === "start") {
+  const repo = await repoInfo(process.cwd());
+  if (!repo) { say("This folder isn't a git repository. Run puzo from inside one of your projects."); process.exit(1); }
+  // Everything Puzo keeps lives in .puzo/, which ignores itself so your repository stays clean.
+  const home = path.join(repo.root, ".puzo"), dir = path.join(home, "wall");
+  fs.mkdirSync(path.join(dir, "screens"), { recursive: true });
+  if (!fs.existsSync(path.join(home, ".gitignore"))) fs.writeFileSync(path.join(home, ".gitignore"), "*\n");
+  if (!fs.existsSync(path.join(dir, "puzo.json"))) fs.writeFileSync(path.join(dir, "puzo.json"), JSON.stringify({ name: repo.name, projects: [] }, null, 2));
+
+  const tools = await findTools(process.env.PUZO_CLAUDE_BIN || "claude");
+  const runner = createRunner({ repo, wallDir: dir, tools, claudeBin: process.env.PUZO_CLAUDE_BIN || "claude" });
+  const port = await listen(dir, { repo, tools, runner, appUrl: APP_URL });
+  const wall = loadWall(dir);
+  const local = `http://localhost:${port}`;
+  const url = repo.fullName ? `${APP_URL}/projects/${repo.fullName}${port === 4900 ? "" : `?port=${port}`}` : local;
+
+  say(`Puzo is connected to ${repo.fullName || repo.name} (${wall.screens.length} screen${wall.screens.length === 1 ? "" : "s"})`);
+  say(tools.claude.available ? `Claude Code ${tools.claude.version} found. It uses your own Claude sign-in.` : "Claude Code isn't installed, so changes can be copied as a prompt but not run from the canvas: https://claude.com/product/claude-code");
+  if (!repo.fullName) say("No GitHub remote here, so this opens the board on its own.");
+  say(`Open ${url}`);
+  say("Leave this running. Press Ctrl+C to stop.");
+  show(url);
+} else if (cmd === "open") {
+  const dir = path.resolve(argv[1] && !argv[1].startsWith("-") ? argv[1] : ".");
+  if (!fs.existsSync(path.join(dir, "screens"))) { say(`No wall at ${dir}. Fill one with puzo/capture first (see the README).`); process.exit(1); }
+  const port = await listen(dir);
+  const wall = loadWall(dir);
+  const url = `http://localhost:${port}`;
+  say(`${wall.name}: ${wall.screens.length} screens on ${wall.projects.length} projects`);
+  say(`Open ${url}`);
+  show(url);
+} else {
+  say("puzo [--port 4900] [--no-open]              run inside a repository to connect it to Puzo");
+  say("puzo open [dir] [--port 4900] [--no-open]   show a wall folder on its own");
+  say("");
+  say("Fill a wall from a Playwright script:  import { createWall } from \"puzo/capture\"");
+}

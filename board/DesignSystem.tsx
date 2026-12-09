@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 import { Field } from "./Inspector";
 import { Popover } from "./Popover";
@@ -12,14 +13,16 @@ type Props = {
   onToken: (name: string, value: string) => void;
   onFrame: (key: string, screenId: string, doc: Document | null) => void;
   rev: number;
+  /** the board's side panels: the token list goes left, the selected token's editor goes right */
+  left: HTMLElement | null; right: HTMLElement | null;
 };
 
-const HIT_STYLE = "[data-pinwall-hit]{outline:2px solid #ff5b2e !important;outline-offset:-1px !important}";
+const HIT_STYLE = "[data-puzo-hit]{outline:2px solid #ec003f !important;outline-offset:-1px !important}";
 const PREVIEW_MAX = 6;
 
-/** Tokens on the left, the selected token in the middle, and real screens below it that redraw as
- *  you edit, with every element that uses the token outlined. */
-export function DesignSystem({ projects, tokens, tweaks, onToken, onFrame, rev }: Props) {
+/** Tokens in the left panel, the selected token's editor in the right one, and real screens in
+ *  between that redraw as you edit, with every element that uses the token outlined. */
+export function DesignSystem({ projects, tokens, tweaks, onToken, onFrame, rev, left, right }: Props) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const [proj, setProj] = useState(projects.find((p) => /B2C/.test(p.name))?.name ?? projects[0]?.name);
@@ -43,79 +46,98 @@ export function DesignSystem({ projects, tokens, tweaks, onToken, onFrame, rev }
     return [...firsts, ...rest].slice(0, PREVIEW_MAX);
   }, [projects, proj]);
 
+  const row = (t: Token | undefined, name: string, value: string, extra?: React.ReactNode) => (
+    <div key={name} className="ds-row" data-on={token?.name === name || undefined}>
+      <button className="ds-row-main" onClick={() => setSel(name)} title={`${name}: ${value}`}>
+        {t ? <Specimen t={t} value={tweaks.tokens[name]?.to} small /> : <span className="spec small" />}
+        <span className="ds-row-name">{name.slice(2)}{tweaks.tokens[name] && !extra && <span className="dot" />}{t?.raw && !tweaks.tokens[name] && <span className="raw-tag" title="Written as a raw value instead of pointing at a primitive">raw</span>}</span>
+        <span className="ds-row-value">{value.replace(/^var\(--(.+)\)$/, "→ $1")}</span>
+      </button>
+      {extra}
+    </div>
+  );
+
   return (
     <div className="ds" data-feedback-toolbar>
-      <aside className="ds-list">
-        <label className="search ds-search">
-          <Icon name="search" size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a token" aria-label="Find a token" />
-        </label>
-        {!tokens && <p className="ds-wait">Reading tokens from the screens…</p>}
-        {edits.length > 0 && (
-          <section className="ds-kind ds-changed">
-            <h3 className="ds-kind-head static">Changed <span className="label-count">{edits.length}</span></h3>
-            {edits.map(([name, e]) => (
-              <div key={name} className="ds-row" data-on={token?.name === name || undefined} onClick={() => setSel(name)}>
-                <button className="ds-row-name" onClick={() => setSel(name)} title={`Was ${e.from}`}>{name.slice(2)}</button>
-                <TokenField t={tokens?.find((x) => x.name === name)} name={name} value={e.to} onToken={onToken} />
-                <button className="icon-button small" onClick={(ev) => { ev.stopPropagation(); onToken(name, e.from); }} aria-label={`Reset ${name}`} title={`Reset to ${e.from}`}><Icon name="undo" size={14} /></button>
-              </div>
-            ))}
-          </section>
-        )}
-        {kinds.map(({ k, items }) => {
-          const isClosed = closed.has(k) && !q;
-          return (
-            <section key={k} className="ds-kind">
-              <button className="ds-kind-head" aria-expanded={!isClosed}
-                onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
-                <Icon name={isClosed ? "right" : "left"} size={14} className={isClosed ? "" : "turned"} />
-                {KIND_LABEL[k]} <span className="label-count">{items.length}</span>
+      {left && createPortal(
+        <div className="ds-list">
+          <label className="search side-search">
+            <Icon name="search" size={14} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="Find a token" aria-label="Find a token" />
+          </label>
+          <div className="ds-kinds">
+            {!tokens && <p className="side-empty">Reading tokens from the screens…</p>}
+            {tokens && !tokens.length && <p className="side-empty">These screens don't define any design tokens.</p>}
+            {edits.length > 0 && (
+              <section className="ds-kind">
+                <h3 className="ds-kind-head static">Changed <span className="label-count">{edits.length}</span></h3>
+                {edits.map(([name, e]) => row(tokens?.find((x) => x.name === name), name, e.to,
+                  <button className="icon-button small" onClick={() => onToken(name, e.from)} aria-label={`Reset ${name}`} title={`Reset to ${e.from}`}><Icon name="undo" size={14} /></button>))}
+              </section>
+            )}
+            {kinds.map(({ k, items }) => {
+              const isClosed = closed.has(k) && !q;
+              return (
+                <section key={k} className="ds-kind">
+                  <button className="ds-kind-head" aria-expanded={!isClosed}
+                    onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
+                    <Icon name={isClosed ? "right" : "down"} size={14} />
+                    {KIND_LABEL[k]} <span className="label-count">{items.length}</span>
+                  </button>
+                  {!isClosed && items.map((t) => row(t, t.name, tweaks.tokens[t.name]?.to ?? (t.ref ? t.value : t.resolved)))}
+                </section>
+              );
+            })}
+          </div>
+        </div>, left)}
+
+      {right && createPortal(token ? (
+        <section className="ds-editor" aria-label="Selected token">
+          <header className="inspector-head">
+            <Specimen t={token} value={tweaks.tokens[token.name]?.to} small />
+            <div className="inspector-title">
+              <strong>{token.name.slice(2)}</strong>
+              <span className="inspector-where">{KIND_LABEL[token.kind]} · used {token.uses}× in the CSS</span>
+            </div>
+          </header>
+          <div className="inspector-group">
+            <h3>Value</h3>
+            <div className="prop-row">
+              <span className="prop-label">{token.ref ? "Points at" : "Value"}</span>
+              <Field kind={fieldKind(token.kind)} label={token.name} preview={token.resolved}
+                value={tweaks.tokens[token.name]?.to ?? token.value} onCommit={(v) => onToken(token.name, v)} />
+              <button className="token-add" onClick={(e) => setLinkFrom(linkFrom ? null : e.currentTarget)} aria-expanded={!!linkFrom} aria-label="Point this token at another token" title="Point this token at another token">
+                <Icon name="hexagon" size={14} />
               </button>
-              {!isClosed && items.map((t) => {
-                const e = tweaks.tokens[t.name];
-                return (
-                  <div key={t.name} className="ds-row" data-on={token?.name === t.name || undefined} onClick={() => setSel(t.name)}>
-                    {t.kind === "color" || t.kind === "palette" ? null : <Specimen t={t} value={e?.to} small />}
-                    <button className="ds-row-name" onClick={() => setSel(t.name)} title={`${t.name}: ${t.value}`}>{t.name.slice(2)}{e && <span className="dot" />}{t.raw && !e && <span className="raw-tag" title="Written as a raw value instead of pointing at a primitive">raw</span>}</button>
-                    <TokenField t={t} name={t.name} value={e?.to ?? (t.ref ? t.value : t.resolved)} onToken={onToken} />
-                  </div>
-                );
-              })}
-            </section>
-          );
-        })}
-      </aside>
+              {linkFrom && (
+                <Popover anchor={linkFrom} label="Link to a token" width={272} onClose={() => setLinkFrom(null)}>
+                  <TokenPicker tweaks={tweaks}
+                    current={tokens?.find((t) => t.name === tweaks.tokens[token.name]?.to.match(/^var\((--[\w-]+)\)$/)?.[1])}
+                    candidates={(tokens ?? []).filter((t) => t.name !== token.name && (t.kind === token.kind || (token.kind === "color" && t.kind === "palette") || (token.kind === "palette" && t.kind === "color")))}
+                    onEdit={onToken}
+                    onSwitch={(t) => { onToken(token.name, `var(${t.name})`); setLinkFrom(null); }} />
+                </Popover>
+              )}
+            </div>
+            {tweaks.tokens[token.name] && <p className="ds-meta">Was <code>{tweaks.tokens[token.name].from}</code></p>}
+            {token.raw && !tweaks.tokens[token.name] && <p className="ds-meta"><strong className="raw-text">Raw value.</strong> It doesn't point at a primitive.</p>}
+          </div>
+          <div className="inspector-group">
+            <h3>Defined in</h3>
+            <p className="ds-meta"><code>{token.selector.length > 64 ? `${token.selector.slice(0, 63)}…` : token.selector}</code></p>
+            <p className="ds-meta">A change here applies to every screen.</p>
+          </div>
+          {tweaks.tokens[token.name] && (
+            <footer className="inspector-foot">
+              <button className="ghost" onClick={() => onToken(token.name, tweaks.tokens[token.name].from)}><Icon name="undo" size={15} />Reset this token</button>
+            </footer>
+          )}
+        </section>
+      ) : (
+        <div className="empty"><span className="empty-mark"><Icon name="palette" size={20} /></span><p>Pick a token on the left to change it everywhere.</p></div>
+      ), right)}
 
       <main className="ds-main">
-        {token && (
-          <section className="ds-editor">
-            <Specimen t={token} value={tweaks.tokens[token.name]?.to} />
-            <div className="ds-editor-body">
-              <h2>{token.name}</h2>
-              <p className="ds-meta">{KIND_LABEL[token.kind]}{token.ref ? <> · points at <code>{token.ref}</code></> : token.raw ? <> · <strong className="raw-text">raw value, not a primitive</strong></> : null} · declared in <code>{token.selector.length > 48 ? `${token.selector.slice(0, 47)}…` : token.selector}</code> · used {token.uses}× in the CSS{token.scopes > 1 && <> · <strong>redefined in {token.scopes - 1} other place{token.scopes > 2 ? "s" : ""}</strong>, so it can look different inside components</>}</p>
-              <div className="ds-edit-row">
-                <Field kind={fieldKind(token.kind)} label={token.name} preview={token.resolved}
-                  value={tweaks.tokens[token.name]?.to ?? token.value} onCommit={(v) => onToken(token.name, v)} />
-                <button className="ghost" onClick={(e) => setLinkFrom(linkFrom ? null : e.currentTarget)} aria-expanded={!!linkFrom} title="Point this token at another token">
-                  <Icon name="palette" size={15} />Link to a token
-                </button>
-                {linkFrom && (
-                  <Popover anchor={linkFrom} label="Link to a token" width={272} onClose={() => setLinkFrom(null)}>
-                    <TokenPicker tweaks={tweaks}
-                      current={tokens?.find((t) => t.name === tweaks.tokens[token.name]?.to.match(/^var\((--[\w-]+)\)$/)?.[1])}
-                      candidates={(tokens ?? []).filter((t) => t.name !== token.name && (t.kind === token.kind || (token.kind === "color" && t.kind === "palette") || (token.kind === "palette" && t.kind === "color")))}
-                      onEdit={onToken}
-                      onSwitch={(t) => { onToken(token.name, `var(${t.name})`); setLinkFrom(null); }} />
-                  </Popover>
-                )}
-                {tweaks.tokens[token.name] && (
-                  <button className="ghost" onClick={() => onToken(token.name, tweaks.tokens[token.name].from)}><Icon name="undo" size={15} />Reset</button>
-                )}
-              </div>
-            </div>
-          </section>
-        )}
         <section className="ds-preview">
           <div className="ds-preview-bar">
             <div className="pills" role="tablist" aria-label="Preview screens from">
@@ -136,15 +158,6 @@ export function DesignSystem({ projects, tokens, tweaks, onToken, onFrame, rev }
         </section>
       </main>
     </div>
-  );
-}
-
-/** Every token's value is editable right in the list: type, nudge with ↑/↓, or pick a colour. */
-function TokenField({ t, name, value, onToken }: { t?: Token; name: string; value: string; onToken: Props["onToken"] }) {
-  return (
-    <span className="ds-row-field" onClick={(e) => e.stopPropagation()}>
-      <Field compact kind={t ? fieldKind(t.kind) : "text"} label={name} value={value} preview={t?.resolved} onCommit={(v) => onToken(name, v)} />
-    </span>
   );
 }
 
@@ -187,7 +200,7 @@ const PROBE: Partial<Record<TokenKind, string[]>> = {
 };
 
 function clearUses(doc: Document) {
-  for (const el of Array.from(doc.querySelectorAll("[data-pinwall-hit]"))) el.removeAttribute("data-pinwall-hit");
+  for (const el of Array.from(doc.querySelectorAll("[data-puzo-hit]"))) el.removeAttribute("data-puzo-hit");
 }
 
 /** Outlines the elements whose value is this token's value, the closest a static page gets to "where it's used". */
@@ -195,7 +208,7 @@ function markUses(doc: Document, t: Token): number {
   clearUses(doc);
   const props = PROBE[t.kind];
   if (!props || !doc.body) return 0;
-  if (!doc.getElementById("pinwall-hit")) { const st = doc.createElement("style"); st.id = "pinwall-hit"; st.textContent = HIT_STYLE; doc.head.appendChild(st); }
+  if (!doc.getElementById("puzo-hit")) { const st = doc.createElement("style"); st.id = "puzo-hit"; st.textContent = HIT_STYLE; doc.head.appendChild(st); }
   const win = doc.defaultView!;
   const probe = doc.createElement("span");
   probe.style.cssText = "position:absolute;visibility:hidden";
@@ -219,7 +232,7 @@ function markUses(doc: Document, t: Token): number {
       if (p === "box-shadow") return v !== "none";
       return true;
     });
-    if (hit) { el.setAttribute("data-pinwall-hit", ""); n++; }
+    if (hit) { el.setAttribute("data-puzo-hit", ""); n++; }
   }
   return n;
 }

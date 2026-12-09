@@ -20,7 +20,7 @@ export function Popover({ anchor, onClose, width = 248, label, children }: {
       const a = anchor.getBoundingClientRect(), el = ref.current!;
       const h = el.offsetHeight, vw = innerWidth, vh = innerHeight;
       // open beside the panel the trigger lives in, not over it
-      const panel = anchor.closest(".inspector, .ds-list, .ds-editor")?.getBoundingClientRect() ?? a;
+      const panel = anchor.closest(".side")?.getBoundingClientRect() ?? a;
       let side: Side, left: number, top = Math.min(Math.max(EDGE, a.top - 12), vh - h - EDGE);
       if (panel.left - width - GAP > EDGE) { side = "left"; left = panel.left - width - GAP; }
       else if (panel.right + width + GAP < vw - EDGE) { side = "right"; left = panel.right + GAP; }

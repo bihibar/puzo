@@ -1,48 +1,72 @@
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import type { Layout, Frame } from "./layout";
+import { Spacing } from "./Ruler";
 import type { Box } from "./tweaks";
 
 export type { Box };
 export type Pin = { id: string; screenId: string; box: Box; label: string };
-export type Tool = "comment" | "select" | "hand" | "browse";
+export type Tool = "comment" | "select" | "ruler" | "hand" | "browse";
 export type CanvasHandle = {
   fit: () => void; focus: (screenId: string, box?: Box) => void;
   zoomBy: (f: number) => void; zoomTo: (z: number) => void;
 };
 type View = { x: number; y: number; z: number };
+type Target = { screenId: string; el: Element };
 
 const MIN_Z = 0.01, MAX_Z = 8;
 const SMALL_BELOW_PX = 460;
+/** A screen narrower than this on screen is too small to click into: a click zooms to it instead. */
+const PICK_FROM_PX = 220;
+const RULE = 20;
+const STEPS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable]");
-/** Agentation renders into the shadow root of <agentation-toolbar>. */
-export const agentationRoot = (): ParentNode | null => document.querySelector("agentation-toolbar")?.shadowRoot ?? null;
-export const agentationBusy = () => !!(agentationRoot()?.querySelector("[data-annotation-popup]") ?? document.querySelector("[data-annotation-popup]"));
+/** The tools that pick an element when you click a screen. */
+export const picks = (t: Tool) => t === "select" || t === "ruler" || t === "comment";
+/** What a click selects: the icon, not a path inside it. */
+export function pickable(t: EventTarget | null): Element | null {
+  const el = t as Element | null;
+  if (!el || el.nodeType !== 1) return null;
+  return el.closest?.("svg") ?? el;
+}
 
 type Tier = "none" | "small" | "preview" | "live";
 type Props = {
   lay: Layout; pins: Pin[]; query: string; tool: Tool; boost: boolean; rev: number;
-  selected: { screenId: string; el: Element } | null;
-  onZoom: (z: number) => void;
+  selected: Target | null;
+  /** a note being written or edited, drawn under this box on its screen */
+  composer: { screenId: string; box: Box; node: ReactNode } | null;
   onFrame: (screenId: string, doc: Document | null) => void;
   onPick: (screenId: string, el: Element | null) => void;
   onPin: (id: string) => void;
   onApp?: (screenId: string) => void;
+  /** a padding or gap changed from the ruler */
+  onSpacing: (el: Element, prop: string, value: string) => void;
   ref?: Ref<CanvasHandle>;
 };
 
-export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, onFrame, onPick, onPin, onApp, ref }: Props) {
+export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  const ruleX = useRef<HTMLCanvasElement>(null), ruleY = useRef<HTMLCanvasElement>(null);
   const view = useRef<View>({ x: 0, y: 0, z: 0.05 });
   const [tiers, setTiers] = useState<Record<string, Tier>>({});
   const [space, setSpace] = useState(false);
-  const [hover, setHover] = useState<{ screenId: string; el: Element } | null>(null);
+  const [hover, setHover] = useState<Target | null>(null);
   const pan = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
   const current = useRef(0);
+  // until you pan or zoom, the wall keeps itself fitted as the panels and the window change size
+  const moved = useRef(false);
   const raf = useRef(0), liveTimer = useRef(0);
   const live = useRef({ min: 620, max: 6 });
   live.current = boost ? { min: 300, max: 14 } : { min: 620, max: 6 };
+  // the screen you are working in stays live while you pan and zoom, so the selection survives
+  const keep = useRef<string | null>(null);
+  keep.current = selected?.screenId ?? composer?.screenId ?? keep.current;
+  // a click on a screen that wasn't live yet: pick what was under it once the screen has loaded
+  const pending = useRef<{ id: string; x: number; y: number } | null>(null);
+  const toolRef = useRef(tool); toolRef.current = tool;
+  const selectedRef = useRef(selected); selectedRef.current = selected;
 
   // which frames are on screen, and how much of each to load
   const computeTiers = useCallback((withLive: boolean) => {
@@ -54,12 +78,15 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
     const cx = (-x + vw / 2) / z, cy = (-y + vh / 2) / z;
     const next: Record<string, Tier> = {};
     const liveable: { f: Frame; d: number }[] = [];
+    // a screen you have zoomed to must come alive, however narrow the space between the panels is
+    const liveMin = Math.min(live.current.min, (vw - 96) * 0.95);
     for (const f of lay.frames) {
       if (f.x + f.w < x0 || f.x > x1 || f.y + f.h < y0 || f.y > y1) continue;
       const px = f.w * z;
       next[f.s.id] = px < SMALL_BELOW_PX ? "small" : "preview";
+      if (f.s.snapshot && f.s.id === keep.current && px >= PICK_FROM_PX / 2) { next[f.s.id] = "live"; continue; }
       const onScreen = f.x * z + x < vw && (f.x + f.w) * z + x > 0 && f.y * z + y < vh && (f.y + f.h) * z + y > 0;
-      if (f.s.snapshot && onScreen && px >= live.current.min) liveable.push({ f, d: Math.hypot(f.x + f.w / 2 - cx, Math.max(0, f.y - cy, cy - f.y - f.h)) });
+      if (f.s.snapshot && onScreen && px >= liveMin) liveable.push({ f, d: Math.hypot(f.x + f.w / 2 - cx, Math.max(0, f.y - cy, cy - f.y - f.h)) });
     }
     setTiers((prev) => {
       if (withLive) liveable.sort((a, b) => a.d - b.d).slice(0, live.current.max).forEach(({ f }) => (next[f.s.id] = "live"));
@@ -68,20 +95,62 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
       return a === b ? prev : next;
     });
   }, [lay]);
-  useEffect(() => computeTiers(true), [boost, computeTiers]);
+  useEffect(() => computeTiers(true), [boost, computeTiers, selected?.screenId]);
+
+  // rulers along the top and left edges, measured from the corner of the screen you are working in
+  const drawRulers = useCallback(() => {
+    const h = host.current, cx = ruleX.current, cy = ruleY.current;
+    if (!h || !cx || !cy) return;
+    const { x, y, z } = view.current;
+    const sel = selectedRef.current;
+    const f = (sel && lay.byId.get(sel.screenId)) || lay.frames[current.current];
+    if (!f) return;
+    const r = sel?.el.isConnected ? sel.el.getBoundingClientRect() : null;
+    const step = STEPS.find((s) => s * z >= 56) ?? 5000;
+    const dpr = window.devicePixelRatio || 1;
+    const paint = (c: HTMLCanvasElement, across: boolean) => {
+      const len = across ? h.clientWidth : h.clientHeight;
+      const W = across ? len : RULE, H = across ? RULE : len;
+      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+      const g = c.getContext("2d")!;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, W, H);
+      const origin = across ? x + f.x * z : y + f.y * z; // where the screen's 0 sits, in stage pixels
+      if (r) {
+        const a = origin + (across ? r.left : r.top) * z, b = origin + (across ? r.right : r.bottom) * z;
+        g.fillStyle = "oklch(58.6% 0.253 17.585 / 0.18)";
+        if (across) g.fillRect(a, 0, b - a, H); else g.fillRect(0, a, W, b - a);
+      }
+      g.fillStyle = "oklch(54.2% 0.034 322.5)";
+      g.font = '500 9px "Inter Variable", Inter, system-ui, sans-serif';
+      g.textBaseline = "top";
+      for (let v = Math.floor((RULE - origin) / z / step) * step; origin + v * z < len; v += step) {
+        const p = Math.round(origin + v * z);
+        if (across) { g.fillRect(p, H - 7, 1, 7); g.fillText(String(v), p + 3, 3); }
+        else { g.fillRect(W - 7, p, 7, 1); g.save(); g.translate(3, p - 3); g.rotate(-Math.PI / 2); g.fillText(String(v), 0, 0); g.restore(); }
+        for (let k = 1; k < 5; k++) {
+          const q = Math.round(origin + (v + (step * k) / 5) * z);
+          if (across) g.fillRect(q, H - 3, 1, 3); else g.fillRect(W - 3, q, 3, 1);
+        }
+      }
+    };
+    paint(cx, true); paint(cy, false);
+  }, [lay]);
 
   const apply = useCallback(() => {
     const v = view.current, w = world.current;
-    if (w) { w.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})`; w.style.setProperty("--z", String(v.z)); w.dataset.zoom = v.z < 0.06 ? "far" : v.z < 0.3 ? "mid" : "near"; }
-    onZoom(v.z);
+    if (w) { w.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})`; w.style.setProperty("--z", String(v.z)); w.dataset.zoom = v.z < 0.06 ? "far" : v.z < 0.3 ? "mid" : "near"; w.toggleAttribute("data-names", v.z >= 0.14); }
+    if (toolRef.current === "ruler") drawRulers();
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(() => computeTiers(false));
     clearTimeout(liveTimer.current);
     liveTimer.current = window.setTimeout(() => computeTiers(true), 160);
-  }, [computeTiers, onZoom]);
+  }, [computeTiers, drawRulers]);
+  useEffect(() => { if (tool === "ruler") drawRulers(); }, [tool, selected, rev, drawRulers]);
 
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
     const v = view.current, z = clamp(v.z * factor, MIN_Z, MAX_Z);
+    moved.current = true;
     v.x = cx - ((cx - v.x) * z) / v.z; v.y = cy - ((cy - v.y) * z) / v.z; v.z = z;
     apply();
   }, [apply]);
@@ -89,9 +158,10 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
 
   const frameTo = useCallback((x: number, y: number, w: number, h: number, maxZ = 1) => {
     const el = host.current!;
-    const vw = el.clientWidth, vh = el.clientHeight - 160; // room for the top and bottom bars
-    const z = clamp(Math.min((vw - 120) / w, vh / h), MIN_Z, maxZ);
-    view.current = { z, x: vw / 2 - (x + w / 2) * z, y: 80 + (vh - Math.min(vh, h * z)) / 2 - y * z };
+    moved.current = true;
+    const vw = el.clientWidth, vh = el.clientHeight - 120; // room for frame names above and the dock below
+    const z = clamp(Math.min((vw - 96) / w, vh / h), MIN_Z, maxZ);
+    view.current = { z, x: vw / 2 - (x + w / 2) * z, y: 40 + (vh - Math.min(vh, h * z)) / 2 - y * z };
     apply();
   }, [apply]);
 
@@ -100,10 +170,12 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
     const f = lay.byId.get(id);
     if (!f) return;
     current.current = lay.frames.indexOf(f);
+    moved.current = true;
+    keep.current = id;
     if (box) { const pad = 360; frameTo(f.x + box.x - pad, f.y + box.y - pad, box.width + pad * 2, box.height + pad * 2, 1.5); return; }
     const el = host.current!;
-    const z = clamp((el.clientWidth - 160) / f.w, MIN_Z, 1);
-    view.current = { z, x: el.clientWidth / 2 - (f.x + f.w / 2) * z, y: 88 - f.y * z };
+    const z = clamp((el.clientWidth - 96) / f.w, MIN_Z, 1);
+    view.current = { z, x: el.clientWidth / 2 - (f.x + f.w / 2) * z, y: 48 - f.y * z };
     apply();
   }, [apply, frameTo, lay]);
 
@@ -114,16 +186,23 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
   }), [fit, focus, zoomAt]);
   // open on the top of the wall, every project side by side; 0 fits everything
   const overview = useCallback(() => {
-    const el = host.current!, z = clamp((el.clientWidth - 120) / (lay.w + 400), MIN_Z, 1);
-    view.current = { z, x: (el.clientWidth - lay.w * z) / 2, y: 96 };
+    const el = host.current!, z = clamp((el.clientWidth - 96) / (lay.w + 400), MIN_Z, 1);
+    view.current = { z, x: (el.clientWidth - lay.w * z) / 2, y: 48 };
     apply();
   }, [apply, lay]);
-  useLayoutEffect(() => { if (lay.frames.length) overview(); }, [lay]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (lay.frames.length) { moved.current = false; overview(); } }, [lay]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const ro = new ResizeObserver(() => { if (lay.frames.length && !moved.current) overview(); else { computeTiers(true); if (toolRef.current === "ruler") drawRulers(); } });
+    ro.observe(host.current!);
+    return () => ro.disconnect();
+  }, [lay, overview, computeTiers, drawRulers]);
 
   // trackpad: two fingers pan, pinch (or ⌘/ctrl + wheel) zooms; works over live frames too
   const wheel = useCallback((dx: number, dy: number, zoomKey: boolean, cx: number, cy: number) => {
-    if (zoomKey) zoomAt(Math.exp(-dy * 0.0095), cx, cy);
-    else { view.current.x -= dx; view.current.y -= dy; apply(); }
+    // pointer positions arrive in window coordinates; the view is measured from the canvas's own corner
+    const r = host.current!.getBoundingClientRect();
+    if (zoomKey) zoomAt(Math.exp(-dy * 0.0095), cx - r.left, cy - r.top);
+    else { moved.current = true; view.current.x -= dx; view.current.y -= dy; apply(); }
   }, [apply, zoomAt]);
   useEffect(() => {
     const h = host.current!;
@@ -134,7 +213,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
 
   // keys, from the board or from inside a live frame
   const keyDown = useCallback((e: KeyboardEvent) => {
-    if (typing(e.target) || agentationBusy()) return;
+    if (typing(e.target)) return;
     if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setSpace(true); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === "0" || (e.shiftKey && e.code === "Digit1")) fit();
@@ -154,13 +233,12 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
   }, [keyDown, keyUp]);
 
   // live frames: forward wheel and keys to the board, and report what gets clicked
-  const latest = useRef({ keyDown, keyUp, wheel, tool, onPick });
-  latest.current = { keyDown, keyUp, wheel, tool, onPick };
+  const latest = useRef({ keyDown, keyUp, wheel, onPick });
+  latest.current = { keyDown, keyUp, wheel, onPick };
   const bindFrame = useCallback((iframe: HTMLIFrameElement, screenId: string) => {
-    const w = iframe.contentWindow as (Window & { __pinwall?: boolean }) | null;
-    if (!w || w.__pinwall) return;
-    w.__pinwall = true;
-    const L = latest.current;
+    const w = iframe.contentWindow as (Window & { __puzo?: boolean }) | null;
+    if (!w || w.__puzo) return;
+    w.__puzo = true;
     w.addEventListener("wheel", (e) => {
       e.preventDefault();
       const r = iframe.getBoundingClientRect(), z = r.width / iframe.offsetWidth;
@@ -168,30 +246,51 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
     }, { passive: false });
     w.addEventListener("keydown", (e) => latest.current.keyDown(e));
     w.addEventListener("keyup", (e) => latest.current.keyUp(e));
-    // capture runs before Agentation's own click handler, so both see the same element
+    // a screen on the wall is a picture you point at: clicks select, they never focus a field,
+    // follow a link or start selecting text
+    w.addEventListener("mousedown", (e) => { if (picks(toolRef.current)) e.preventDefault(); }, true);
     w.addEventListener("click", (e) => {
-      const { tool: t, onPick: pick } = latest.current;
-      if (t === "hand" || t === "browse") return;
-      if (t === "select") { e.preventDefault(); e.stopPropagation(); }
-      pick(screenId, e.target as Element);
+      if (!picks(toolRef.current)) return;
+      e.preventDefault(); e.stopPropagation();
+      latest.current.onPick(screenId, pickable(e.target));
     }, true);
     w.addEventListener("mousemove", (e) => {
-      if (latest.current.tool !== "select") return;
-      const t = e.target as Element;
-      setHover((h) => (h?.el === t ? h : { screenId, el: t }));
+      if (!picks(toolRef.current)) return;
+      const t = pickable(e.target);
+      if (t) setHover((h) => (h?.el === t ? h : { screenId, el: t }));
     });
     w.addEventListener("mouseleave", () => setHover(null));
-    void L;
+    // the click that woke this screen up was aimed at something: select it now
+    const p = pending.current;
+    if (p?.id === screenId) {
+      pending.current = null;
+      const el = pickable(iframe.contentDocument?.elementFromPoint(p.x, p.y) ?? null);
+      if (el && picks(toolRef.current)) setTimeout(() => latest.current.onPick(screenId, el), 0);
+    }
   }, []);
-  useEffect(() => { if (tool !== "select") setHover(null); }, [tool]);
+  useEffect(() => { if (!picks(tool)) setHover(null); }, [tool]);
+
+  // a click on a screen that is still a picture: wake it up and select what was clicked, or zoom to
+  // it first when it is too small to aim at
+  const onFrameClick = useCallback((f: Frame, e: ReactMouseEvent<HTMLElement>) => {
+    const px = f.w * view.current.z;
+    if (!f.s.snapshot || px < PICK_FROM_PX || !picks(toolRef.current)) { focus(f.s.id); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    pending.current = { id: f.s.id, x: ((e.clientX - r.left) / r.width) * f.w, y: ((e.clientY - r.top) / r.height) * f.h };
+    keep.current = f.s.id;
+    current.current = lay.frames.indexOf(f);
+    computeTiers(true);
+  }, [computeTiers, focus, lay]);
 
   const q = query.trim().toLowerCase();
   const hit = useMemo(() => new Set(q ? lay.frames.filter((f) => `${f.s.project} ${f.s.topic} ${f.s.name}`.toLowerCase().includes(q)).map((f) => f.s.id) : []), [lay, q]);
   const panning = space || tool === "hand";
+  const selFrame = selected?.el.isConnected ? lay.byId.get(selected.screenId) : undefined;
+  const noteFrame = composer ? lay.byId.get(composer.screenId) : undefined;
 
   return (
     <div ref={host} className="canvas" data-feedback-toolbar data-tool={tool} data-panning={panning || undefined}
-      onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("world")) onPick("", null); }}>
+      onPointerDown={(e) => { if (!(e.target as HTMLElement).closest(".frame, .pin, .composer, .ruler-ui")) onPick("", null); }}>
       <div ref={world} className="world" style={{ width: lay.w, height: lay.h }}>
         {lay.labels.map((l) => (
           <div key={`${l.kind}:${l.x}:${l.y}`} className={`label label-${l.kind}`} style={{ left: l.x, top: l.y, width: l.w }}>
@@ -200,9 +299,12 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
           </div>
         ))}
         {lay.frames.map((f) => (
-          <FrameView key={f.s.id} f={f} tier={tiers[f.s.id] ?? "none"} dim={!!q && !hit.has(f.s.id)}
-            onLive={bindFrame} onDoc={onFrame} onOpen={() => focus(f.s.id)} onApp={onApp ? () => onApp(f.s.id) : undefined} />
+          <FrameView key={f.s.id} f={f} tier={tiers[f.s.id] ?? "none"} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
+            onLive={bindFrame} onDoc={onFrame} onOpen={() => focus(f.s.id)} onClick={(e) => onFrameClick(f, e)} onApp={onApp ? () => onApp(f.s.id) : undefined} />
         ))}
+        {tool === "ruler" && selected && selFrame && (
+          <Spacing ox={selFrame.x} oy={selFrame.y} el={selected.el} hover={hover?.screenId === selected.screenId ? hover.el : null} rev={rev} onProp={onSpacing} />
+        )}
         <Outline lay={lay} target={hover} kind="hover" rev={rev} />
         <Outline lay={lay} target={selected} kind="selected" rev={rev} />
         {pins.map((p) => {
@@ -210,15 +312,25 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
           if (!f) return null;
           return (
             <button key={p.id} className="pin" style={{ left: f.x + p.box.x + p.box.width, top: f.y + p.box.y }}
-              onClick={() => { focus(p.screenId, p.box); onPin(p.id); }} title={`Note ${p.label}`}>
+              onClick={() => onPin(p.id)} title={`Change ${p.label}`}>
               <span>{p.label}</span>
             </button>
           );
         })}
+        {composer && noteFrame && (
+          <div className="composer" style={{ left: noteFrame.x + composer.box.x, top: noteFrame.y + composer.box.y + composer.box.height }}>{composer.node}</div>
+        )}
       </div>
+      {tool === "ruler" && (
+        <>
+          <canvas ref={ruleX} className="rule rule-x" aria-hidden />
+          <canvas ref={ruleY} className="rule rule-y" aria-hidden />
+          <span className="rule-corner" aria-hidden />
+        </>
+      )}
       {panning && (
         <div className="pan-shield"
-          onPointerDown={(e) => { pan.current = { x: e.clientX, y: e.clientY, vx: view.current.x, vy: view.current.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerDown={(e) => { moved.current = true; pan.current = { x: e.clientX, y: e.clientY, vx: view.current.x, vy: view.current.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
           onPointerMove={(e) => { const p = pan.current; if (!p) return; view.current.x = p.vx + e.clientX - p.x; view.current.y = p.vy + e.clientY - p.y; apply(); }}
           onPointerUp={() => (pan.current = null)} />
       )}
@@ -227,19 +339,24 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, onZoom, o
 }
 
 /** A box around an element inside a live frame, drawn in world space so it pans and zooms with it. */
-function Outline({ lay, target, kind, rev }: { lay: Layout; target: { screenId: string; el: Element } | null; kind: string; rev: number }) {
+function Outline({ lay, target, kind, rev }: { lay: Layout; target: Target | null; kind: "hover" | "selected"; rev: number }) {
   void rev;
   if (!target || !target.el.isConnected) return null;
   const f = lay.byId.get(target.screenId);
   if (!f) return null;
   const r = target.el.getBoundingClientRect();
   if (!r.width && !r.height) return null;
-  return <div className={`outline outline-${kind}`} style={{ left: f.x + r.left, top: f.y + r.top, width: r.width, height: r.height }} />;
+  return (
+    <div className={`outline outline-${kind}`} style={{ left: f.x + r.left, top: f.y + r.top, width: r.width, height: r.height }}>
+      {kind === "selected" && <span className="outline-size">{Math.round(r.width)} × {Math.round(r.height)}</span>}
+    </div>
+  );
 }
 
-const FrameView = memo(function FrameView({ f, tier, dim, onLive, onDoc, onOpen, onApp }: {
-  f: Frame; tier: Tier; dim: boolean; onApp?: () => void;
-  onLive: (el: HTMLIFrameElement, id: string) => void; onDoc: (id: string, doc: Document | null) => void; onOpen: () => void;
+const FrameView = memo(function FrameView({ f, tier, dim, current, onLive, onDoc, onOpen, onClick, onApp }: {
+  f: Frame; tier: Tier; dim: boolean; current: boolean; onApp?: () => void;
+  onLive: (el: HTMLIFrameElement, id: string) => void; onDoc: (id: string, doc: Document | null) => void;
+  onOpen: () => void; onClick: (e: ReactMouseEvent<HTMLElement>) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const isLive = tier === "live";
@@ -249,13 +366,13 @@ const FrameView = memo(function FrameView({ f, tier, dim, onLive, onDoc, onOpen,
   }, [isLive, f.s.id, onDoc]);
   const img = tier === "small" ? "small" : "preview";
   return (
-    <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+    <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
       <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom · double-click to open in the app">{f.s.name}</button>
-      <div className="frame-body" onClick={isLive && loaded ? undefined : onOpen}>
+      <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
         {tier !== "none" && !(isLive && loaded) && <img src={`/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" />}
         {isLive && (
           <iframe title={f.s.name} src={`/wall/snaps/${f.s.id}.html`} data-loaded={loaded || undefined}
-            onLoad={(e) => { const el = e.currentTarget; onLive(el, f.s.id); onDoc(f.s.id, el.contentDocument); setLoaded(true); }} />
+            onLoad={(e) => { const el = e.currentTarget; onDoc(f.s.id, el.contentDocument); setLoaded(true); onLive(el, f.s.id); }} />
         )}
       </div>
     </div>

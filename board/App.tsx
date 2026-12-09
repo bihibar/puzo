@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Agentation, type Annotation } from "agentation";
-import { Canvas, agentationBusy, agentationRoot, type CanvasHandle, type Pin, type Tool } from "./Canvas";
+import { Canvas, type Box, type CanvasHandle, type Pin, type Tool } from "./Canvas";
 import { DesignSystem } from "./DesignSystem";
 import { AppView } from "./AppView";
 import { SwatchContext, type Swatch } from "./ColorPicker";
 import { Inspector } from "./Inspector";
+import { NoteComposer } from "./NoteComposer";
+import { describe, noteFor } from "./notes";
 import { NotesPanel } from "./NotesPanel";
+import { ScreenList } from "./ScreenList";
 import { CopyButton } from "./CopyButton";
 import { Icon, type IconName } from "./icons";
 import { layout } from "./layout";
 import { boxOf, buildPrompt, entries } from "./prompt";
+import { useCompanion } from "./run";
+import { EmptyWall, RunPanel } from "./RunPanel";
 import { fetchNotes, write } from "./store";
 import { applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
 import type { VariantEdit } from "./variants";
@@ -21,17 +25,7 @@ const pageFromHash = (): Page => (location.hash.startsWith("#/design") ? "design
 const appScreenFromHash = () => location.hash.match(/^#\/app\/([\w-]+)/)?.[1] ?? null;
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-// Agentation picks elements and writes the note; Pinwall hides its toolbar and markers (the dock and
-// the canvas pins replace them) and flips its listening on and off from the dock's tools.
-const TAME = "[data-agentation-toolbar]{opacity:0!important;pointer-events:none!important}[data-annotation-marker]{display:none!important}";
-function setAgentation(on: boolean) {
-  const root = agentationRoot();
-  if (!root) return;
-  if (!root.querySelector("style[data-pinwall]")) { const st = document.createElement("style"); st.setAttribute("data-pinwall", ""); st.textContent = TAME; root.appendChild(st); }
-  const b = root.querySelector<HTMLButtonElement>('[data-agentation-toolbar] button[aria-label="Start feedback mode"], [data-agentation-toolbar] button[aria-label="Exit"]');
-  if (!b) return;
-  if ((b.getAttribute("aria-label") === "Exit") !== on) b.click();
-}
+const noop = () => {};
 
 export function App() {
   const [wall, setWall] = useState<Wall | null>(null);
@@ -41,13 +35,18 @@ export function App() {
   const [page, setPage] = useState<Page>(pageFromHash);
   const [appScreen, setAppScreen] = useState<string | null>(appScreenFromHash);
   const [appFit, setAppFit] = useState(true);
-  const [appScale, setAppScale] = useState(1);
-  const [tool, setTool] = useState<Tool>("comment");
-  const [drawer, setDrawer] = useState(false);
+  const [tool, setTool] = useState<Tool>("select");
+  // the right panel: the selection's styles, or everything that will be sent
+  const [tab, setTab] = useState<"design" | "changes">("design");
+  const [focused, setFocused] = useState<string | null>(null);
+  // the App and Design system pages put their own lists and editor into the side panels
+  const [leftSlot, setLeftSlot] = useState<HTMLElement | null>(null);
+  const [rightSlot, setRightSlot] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
-  const [zoom, setZoom] = useState(0.05);
   const [rev, setRev] = useState(0);
   const [selected, setSelected] = useState<{ screenId: string; el: Element } | null>(null);
+  // a note being written (on `el`) or edited (`noteId`), shown under `box` on its screen
+  const [composing, setComposing] = useState<{ screenId: string; box: Box; about: string; el?: Element; noteId?: string; text?: string } | null>(null);
   // a component forced into a state stays forced while you select things inside it
   const [forced, setForced] = useState<{ root: Element; state: StateId; undo: () => void } | null>(null);
   const forcedRef = useRef(forced); forcedRef.current = forced;
@@ -68,17 +67,20 @@ export function App() {
   const search = useRef<HTMLInputElement>(null);
   const docs = useRef(new Map<string, { screenId: string; doc: Document }>());
   const tweaksRef = useRef(tweaks); tweaksRef.current = tweaks;
-  const pick = useRef<{ screenId: string; el: Element } | null>(null);
 
   useEffect(() => {
     Promise.all([fetch("/api/wall").then((r) => r.json()), fetchNotes(), fetchTweaks()]).then(([w, n, t]: [Wall, Notes, Tweaks]) => {
       setWall(w); setNotes(n); setTweaks(t);
     });
-    const onHash = () => { setPage(pageFromHash()); setAppScreen(appScreenFromHash()); setSelected(null); };
+    const onHash = () => { setPage(pageFromHash()); setAppScreen(appScreenFromHash()); setSelected(null); setComposing(null); };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
-  useEffect(() => { if (wall) document.title = `${wall.name} · ${page === "design" ? "Design system" : page === "app" ? "App" : "Screens"} · Pinwall`; }, [wall, page]);
+  // Claude Code on this machine, when Puzo was started inside a repository. A finished
+  // mapping run has filled the wall, so load it again.
+  const companion = useCompanion((r) => { if (r.kind === "map") fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {}); });
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { if (wall) document.title = `${wall.name} · ${page === "design" ? "Design system" : page === "app" ? "App" : "Screens"} · Puzo`; }, [wall, page]);
 
   const projects = useMemo(() => (wall ? group(wall) : []), [wall]);
   const lay = useMemo(() => layout(projects), [projects]);
@@ -124,16 +126,14 @@ export function App() {
     });
   }, [tokens, updateTweaks]);
 
-  const setProp = useCallback((prop: string, value: string, token?: string) => {
-    const sel = selected;
-    if (!sel) return;
-    const selector = selectorOf(sel.el);
-    const r = sel.el.getBoundingClientRect();
-    const current = readProp(sel.el as HTMLElement, prop);
+  /** Changes one CSS property on one element of a screen, or puts it back when the value is the original. */
+  const editProp = useCallback((screenId: string, el: Element, prop: string, value: string, token?: string, st?: string) => {
+    const selector = selectorOf(el);
+    const r = el.getBoundingClientRect();
+    const current = readProp(el as HTMLElement, prop);
     updateTweaks((prev) => {
-      const st = activeState === "default" ? undefined : activeState;
-      const i = prev.elements.findIndex((e) => e.screenId === sel.screenId && e.selector === selector && e.state === st);
-      const old = i >= 0 ? prev.elements[i] : { id: uid(), screenId: sel.screenId, selector, ...labelOf(sel.el), box: { x: r.left, y: r.top, width: r.width, height: r.height }, props: {}, state: st };
+      const i = prev.elements.findIndex((e) => e.screenId === screenId && e.selector === selector && e.state === st);
+      const old = i >= 0 ? prev.elements[i] : { id: uid(), screenId, selector, ...labelOf(el), box: { x: r.left, y: r.top, width: r.width, height: r.height }, props: {}, state: st };
       const from = old.props[prop]?.from ?? current;
       const props = { ...old.props };
       if (value === from) delete props[prop]; else props[prop] = { from, to: value, token: old.props[prop]?.token ?? token };
@@ -143,7 +143,14 @@ export function App() {
       else if (i >= 0) elements.splice(i, 1);
       return { ...prev, elements };
     });
-  }, [selected, updateTweaks, activeState]);
+  }, [updateTweaks]);
+  const setProp = useCallback((prop: string, value: string, token?: string) => {
+    if (selected) editProp(selected.screenId, selected.el, prop, value, token, activeState === "default" ? undefined : activeState);
+  }, [selected, editProp, activeState]);
+  // the ruler changes paddings and gaps, on the selection or on the element a gap belongs to
+  const setSpacing = useCallback((el: Element, prop: string, value: string) => {
+    if (selected) editProp(selected.screenId, el, prop, value);
+  }, [selected, editProp]);
 
   // swapping a component prop (Variant, Size…) on the component the selection belongs to; never state-scoped
   const setVariant = useCallback((root: Element, axis: string, edit: VariantEdit) => {
@@ -172,67 +179,72 @@ export function App() {
     return tweaks.elements.find((e) => e.screenId === selected.screenId && e.selector === selector && e.state === st) ?? null;
   }, [selected, tweaks, activeState]);
 
-  // picking: a click inside a live frame selects the element (and, with the comment tool, Agentation opens a note on it)
+  // picking: a click on a screen selects the element; with the comment tool it also starts a note on it
   const onPick = useCallback((screenId: string, el: Element | null) => {
-    if (tool === "comment" && agentationBusy()) return; // a note is open; keep it on its element
-    if (!el) { setSelected(null); return; }
-    pick.current = { screenId, el };
+    if (!el) { setSelected(null); setComposing(null); return; }
     setSelected({ screenId, el });
+    setFocused(screenId);
+    if (tool === "comment") {
+      const r = el.getBoundingClientRect();
+      setComposing({ screenId, el, about: describe(el), box: { x: r.left, y: r.top, width: r.width, height: r.height } });
+    } else { setComposing(null); setTab("design"); }
   }, [tool]);
+  useEffect(() => { if (tool !== "comment") setComposing(null); }, [tool]);
 
   const changeNotes = useCallback((id: string, list: Note[]) => {
     setNotes((all) => { const next = { ...all }; if (list.length) next[id] = list; else delete next[id]; return next; });
     write(id, list);
   }, []);
-  const onAdd = useCallback((a: Annotation) => {
-    const p = pick.current;
-    if (!p?.el.isConnected) return;
-    const r = p.el.getBoundingClientRect();
-    const note: Note = { ...a, screenBox: { x: r.left, y: r.top, width: r.width, height: r.height } };
-    setNotes((all) => { const l = [...(all[p.screenId] ?? []), note]; write(p.screenId, l); return { ...all, [p.screenId]: l }; });
-  }, []);
-  const onUpdate = useCallback((a: Annotation) => {
-    setNotes((all) => {
-      for (const [id, l] of Object.entries(all)) if (l.some((n) => n.id === a.id)) {
-        const next = l.map((n) => (n.id === a.id ? { ...n, ...a } : n)); write(id, next); return { ...all, [id]: next };
-      }
-      return all;
-    });
-  }, []);
-
-  // the comment tool keeps Agentation listening, so one click starts a note
-  useEffect(() => {
-    if (page === "design") return;
-    const want = tool === "comment";
-    setAgentation(want);
-    const t = window.setInterval(() => { if (!agentationBusy()) setAgentation(want); }, 400);
-    return () => clearInterval(t);
-  }, [tool, page, wall]);
+  const saveNote = useCallback((text: string) => {
+    const c = composing;
+    if (!c) return;
+    const list = notes[c.screenId] ?? [];
+    if (c.noteId) changeNotes(c.screenId, list.map((n) => (n.id === c.noteId ? { ...n, comment: text } : n)));
+    else if (c.el?.isConnected) changeNotes(c.screenId, [...list, noteFor(c.el, text)]);
+    setComposing(null);
+    setTab("changes");
+  }, [composing, notes, changeNotes]);
+  // a pin on a screen: a note opens for editing, a style change shows in the list
+  const openPin = useCallback((pin: Pin) => {
+    const note = (notes[pin.screenId] ?? []).find((n) => n.id === pin.id);
+    setTab("changes");
+    if (note) setComposing({ screenId: pin.screenId, box: pin.box, about: note.element, noteId: note.id, text: note.comment });
+  }, [notes]);
 
   const goPage = useCallback((p: Page) => { location.hash = p === "design" ? "/design" : p === "app" ? `/app${appScreen ? `/${appScreen}` : ""}` : "/"; }, [appScreen]);
   const openApp = useCallback((id: string) => { location.hash = `/app/${id}`; }, []);
   // the hand belongs to the wall, browsing to the app
   // the app opens ready to click through; the wall opens ready to comment
-  useEffect(() => { setTool((t) => (page === "app" ? "browse" : page === "screens" && (t === "browse") ? "comment" : t)); }, [page]);
+  useEffect(() => { setTool((t) => (page === "app" ? "browse" : page === "screens" && t === "browse" ? "select" : t)); }, [page]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest?.("input, textarea, select, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey || agentationBusy()) return;
+      if (t.closest?.("input, textarea, select, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (e.key === "/" && page === "screens") { e.preventDefault(); search.current?.focus(); }
-      else if (k === "n") setDrawer((d) => !d);
+      else if (k === "n") setTab((t) => (t === "changes" ? "design" : "changes"));
       else if (k === "c" && page !== "design") setTool("comment");
       else if (k === "v" && page !== "design") setTool("select");
       else if (k === "h" && page === "screens") setTool("hand");
+      else if (k === "r" && page === "screens") setTool("ruler");
+      // walk the tree the way Figma does: Enter goes in, Shift+Enter goes out, Tab goes to the next sibling
+      else if (selected?.el.isConnected && (e.key === "Enter" || e.key === "Tab")) {
+        const el = selected.el;
+        const to = e.key === "Enter"
+          ? (e.shiftKey ? (el.parentElement && el.parentElement.tagName !== "HTML" ? el.parentElement : null) : el.firstElementChild)
+          : (e.shiftKey ? el.previousElementSibling : el.nextElementSibling);
+        e.preventDefault();
+        if (to && !/^(SCRIPT|STYLE)$/.test(to.tagName)) { setSelected({ screenId: selected.screenId, el: to }); setComposing(null); }
+      }
       else if (k === "b" && page === "app") setTool("browse");
       else if (k === "d") goPage(page === "design" ? "screens" : "design");
-      else if (e.key === "Escape") setSelected(null);
+      else if (e.key === "Escape") { setSelected(null); setComposing(null); }
     };
     addEventListener("keydown", onKey);
     // keys pressed inside a live frame arrive through the frame's window
     for (const { doc } of docs.current.values()) doc.defaultView?.addEventListener("keydown", onKey);
     return () => { removeEventListener("keydown", onKey); for (const { doc } of docs.current.values()) doc.defaultView?.removeEventListener("keydown", onKey); };
-  }, [page, goPage, rev]);
+  }, [page, goPage, rev, selected]);
 
   const swatches = useMemo<Swatch[]>(() => (tokens ?? []).filter((t) => t.kind === "color" || t.kind === "palette")
     .map((t) => ({
@@ -245,11 +257,35 @@ export function App() {
   if (!wall) return <div className="loading" />;
   const screen = selected ? wall.screens.find((s) => s.id === selected.screenId) : null;
   const copy = async () => (await buildPrompt(wall, notes, tweaks, tokens)).text;
+  const canRun = !!companion.status?.canRun;
+  const busy = starting || companion.run?.status === "running";
+  const startChanges = async () => {
+    if (busy || !count) return;
+    setStarting(true);
+    try {
+      const { text } = await buildPrompt(wall, notes, tweaks, tokens);
+      const screens = list.length, tokenCount = Object.keys(tweaks.tokens).length, items = count - tokenCount;
+      const label = `Puzo: ${[items && `${items} change${items === 1 ? "" : "s"} on ${screens} screen${screens === 1 ? "" : "s"}`, tokenCount && `${tokenCount} token change${tokenCount === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}`;
+      await companion.act("/api/run", { prompt: text, label });
+    } finally { setStarting(false); }
+  };
+  const counts = new Map(list.map((e) => [e.s.id, e.items.length]));
+  const tokenCount = Object.keys(tweaks.tokens).length;
+  const embedded = window.self !== window.top;
+  const appUrl = companion.status?.appUrl, repoName = companion.status?.repo?.fullName;
+  const openScreen = (id: string, box?: { x: number; y: number; width: number; height: number }) => {
+    setFocused(id);
+    if (page !== "screens") goPage("screens");
+    requestAnimationFrame(() => canvas.current?.focus(id, box));
+  };
   const tools: { id: Tool; icon: IconName; label: string; key: string }[] = [
     ...(page === "app" ? [{ id: "browse" as Tool, icon: "playSolid" as IconName, label: "Browse (follow links)", key: "B" }] : []),
-    { id: "comment", icon: "commentSolid", label: "Comment", key: "C" },
     { id: "select", icon: "selectSolid", label: "Select", key: "V" },
-    ...(page === "screens" ? [{ id: "hand" as Tool, icon: "handSolid" as IconName, label: "Hand", key: "H" }] : []),
+    { id: "comment", icon: "commentSolid", label: "Comment", key: "C" },
+    ...(page === "screens" ? [
+      { id: "ruler" as Tool, icon: "rulerSolid" as IconName, label: "Measure spacing", key: "R" },
+      { id: "hand" as Tool, icon: "handSolid" as IconName, label: "Hand", key: "H" },
+    ] : []),
   ];
   const inspector = selected && screen && selected.el.isConnected && (
     <Inspector el={selected.el} screenId={selected.screenId} screenName={screen.name} tokens={tokens ?? []} tweaks={tweaks} rev={rev}
@@ -257,6 +293,7 @@ export function App() {
       component={forced?.root ?? componentRoot(selected.el)}
       states={statesFor(forced?.root ?? componentRoot(selected.el))} state={activeState} onState={setState}
       onProp={setProp} onToken={setToken} onVariant={setVariant} onClose={() => setSelected(null)}
+      onSelect={(el) => { setSelected({ screenId: selected.screenId, el }); setComposing(null); }}
       onReset={() => { const id = selectedTweak?.id; if (id) updateTweaks((p) => ({ ...p, elements: p.elements.filter((e) => e.id !== id) })); }} />
   );
   const toolButtons = tools.map((t) => (
@@ -264,79 +301,96 @@ export function App() {
       <Icon name={t.icon} size={18} className={t.id === "select" ? "flip" : ""} />
     </button>
   ));
-  const agentation = <Agentation appName={wall.name} enableKeyboardShortcuts={false} onAnnotationAdd={onAdd} onAnnotationUpdate={onUpdate} className="pinwall-agentation" />;
+  const composer = composing && {
+    screenId: composing.screenId, box: composing.box,
+    node: <NoteComposer key={composing.noteId ?? "new"} about={composing.about} initial={composing.text} onSave={saveNote} onCancel={() => setComposing(null)}
+      onDelete={composing.noteId ? () => { changeNotes(composing.screenId, (notes[composing.screenId] ?? []).filter((n) => n.id !== composing.noteId)); setComposing(null); } : undefined} />,
+  };
 
   return (
     <SwatchContext.Provider value={swatches}>
-    <div className="app" data-page={page} data-drawer={drawer || undefined} data-inspecting={(page !== "design" && !!selected?.el.isConnected) || undefined}>
-      <header className="topbar" data-feedback-toolbar>
-        <div className="brand"><span className="brand-mark"><Icon name="pin" size={16} /></span><strong>{wall.name}</strong></div>
+    <div className="app" data-page={page}>
+      <aside className="side side-left" data-feedback-toolbar aria-label="Pages and screens">
+        <header className="side-head">
+          {embedded && appUrl
+            ? <a className="icon-button small" href={`${appUrl}/projects`} target="_top" aria-label="Back to projects" title="Back to projects"><Icon name="back" size={16} /></a>
+            : <span className="brand-mark"><Icon name="pin" size={14} /></span>}
+          <strong className="side-title" title={repoName ?? wall.name}>{wall.name}</strong>
+          {repoName && <a className="icon-button small" href={`https://github.com/${repoName}`} target="_blank" rel="noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><Icon name="external" size={15} /></a>}
+        </header>
         <nav className="pages" aria-label="Pages">
-          <button aria-current={page === "screens" ? "page" : undefined} onClick={() => goPage("screens")}><Icon name="layers" size={15} />Screens<span className="pages-n">{wall.screens.length}</span></button>
-          <button aria-current={page === "app" ? "page" : undefined} onClick={() => goPage("app")} title="Walk through the app"><Icon name="desktop" size={15} />App</button>
-          <button aria-current={page === "design" ? "page" : undefined} onClick={() => goPage("design")} title="Design system (D)"><Icon name="palette" size={15} />Design system{Object.keys(tweaks.tokens).length > 0 && <span className="dot" />}</button>
+          <button aria-current={page === "screens" ? "page" : undefined} onClick={() => goPage("screens")}><Icon name="layers" size={15} /><span>Screens</span><span className="pages-n">{wall.screens.length}</span></button>
+          <button aria-current={page === "app" ? "page" : undefined} onClick={() => goPage("app")} title="Walk through the app" disabled={!wall.screens.some((x) => x.snapshot)}><Icon name="desktop" size={15} /><span>App</span></button>
+          <button aria-current={page === "design" ? "page" : undefined} onClick={() => goPage("design")} title="Design system (D)"><Icon name="palette" size={15} /><span>Design system</span>{tokenCount > 0 && <span className="count">{tokenCount}</span>}</button>
         </nav>
-        {page === "screens" && (
-          <label className="search">
-            <Icon name="search" size={16} />
-            <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a screen" aria-label="Find a screen"
-              onKeyDown={(e) => {
-                if (e.key === "Escape") { setQuery(""); e.currentTarget.blur(); }
-                if (e.key === "Enter") { const q = query.toLowerCase(); const hit = lay.frames.find((f) => `${f.s.project} ${f.s.topic} ${f.s.name}`.toLowerCase().includes(q)); if (hit) canvas.current?.focus(hit.s.id); }
-              }} />
-            <kbd>/</kbd>
-          </label>
+        {page === "screens"
+          ? <ScreenList projects={projects} query={query} onQuery={setQuery} searchRef={search} active={selected?.screenId ?? focused} counts={counts} onOpen={(id) => openScreen(id)} onApp={openApp} />
+          : <div ref={setLeftSlot} className="side-slot" />}
+      </aside>
+
+      <main className="stage">
+        {page === "screens" ? (
+          <>
+            <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={tokenCount > 0} rev={rev}
+              selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
+              onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
+            <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
+              {toolButtons}
+              <span className="dock-rule" />
+              <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
+            </div>
+            {wall.screens.length === 0 && <EmptyWall canRun={canRun} hasRepo={!!companion.status?.repo} busy={!!busy} onMap={() => companion.act("/api/run/map")} />}
+          </>
+        ) : page === "app" ? (
+          <>
+            <AppView wall={wall} projects={projects} screenId={appScreen} tool={tool} rev={rev} pins={pins} fit={appFit} selected={selected} slot={leftSlot} composer={composer}
+              onNavigate={openApp} onFrame={onFrame} onPick={onPick} onScale={noop} />
+            <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
+              {toolButtons}
+              <span className="dock-rule" />
+              <button className="dock-zoom" onClick={() => setAppFit((f) => !f)} title={appFit ? "Show at actual size" : "Fit to the window"}>{appFit ? "Fit" : "Actual size"}</button>
+            </div>
+          </>
+        ) : (
+          <DesignSystem projects={projects} tokens={tokens} tweaks={tweaks} onToken={setToken} onFrame={onFrame} rev={rev} left={leftSlot} right={rightSlot} />
         )}
-        <div className="bar-end">
-          <button className="ghost" onClick={() => setDrawer((d) => !d)} aria-pressed={drawer} title="Changes (N)">
-            <Icon name="notes" size={16} />Changes{count > 0 && <span className="count">{count}</span>}
-          </button>
-          <CopyButton count={count} onCopy={copy} />
+      </main>
+
+      <aside className="side side-right" data-feedback-toolbar aria-label="Design and changes">
+        <header className="side-head side-actions">
+          <CopyButton count={count} onCopy={copy} quiet={canRun} />
+          {canRun && (
+            <button className="primary" onClick={startChanges} disabled={!count || busy} title="Claude Code makes these changes on a copy of your last commit">
+              <span className="primary-content" key={starting ? "s" : "i"}><Icon name="playSolid" size={13} />{starting ? "Preparing…" : "Start changes"}</span>
+            </button>
+          )}
+        </header>
+        <div className="tabs" role="tablist" aria-label="Panel">
+          <button role="tab" id="tab-design" aria-selected={tab === "design"} aria-controls="panel-design" onClick={() => setTab("design")}>Design</button>
+          <button role="tab" id="tab-changes" aria-selected={tab === "changes"} aria-controls="panel-changes" onClick={() => setTab("changes")} title="Changes (N)">Changes{count > 0 && <span className="count">{count}</span>}</button>
         </div>
-      </header>
-
-      {page === "screens" ? (
-        <>
-          <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={Object.keys(tweaks.tokens).length > 0} rev={rev}
-            selected={selected} onZoom={setZoom} onFrame={onCanvasFrame} onPick={onPick} onPin={() => setDrawer(true)} onApp={openApp} />
-          <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
-            {toolButtons}
-            <span className="dock-rule" />
-            <button className="tool" onClick={() => canvas.current?.zoomBy(0.8)} aria-label="Zoom out" title="Zoom out (−)"><Icon name="minusSolid" size={16} /></button>
-            <button className="dock-zoom" onClick={() => canvas.current?.zoomTo(1)} title="Zoom to 100%">{Math.round(zoom * 100)}%</button>
-            <button className="tool" onClick={() => canvas.current?.zoomBy(1.25)} aria-label="Zoom in" title="Zoom in (+)"><Icon name="plusSolid" size={16} /></button>
-            <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
-          </div>
-          {inspector}
-          {agentation}
-        </>
-      ) : page === "app" ? (
-        <>
-          <AppView wall={wall} projects={projects} screenId={appScreen} tool={tool} rev={rev} pins={pins} fit={appFit} selected={selected}
-            onNavigate={openApp} onFrame={onFrame} onPick={onPick} onScale={setAppScale} />
-          <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
-            {toolButtons}
-            <span className="dock-rule" />
-            <button className="dock-zoom" onClick={() => setAppFit((f) => !f)} title={appFit ? "Show at 100%" : "Fit to window"}>{appFit ? `Fit · ${Math.round(appScale * 100)}%` : "100%"}</button>
-          </div>
-          {inspector}
-          {agentation}
-        </>
-      ) : (
-        <DesignSystem projects={projects} tokens={tokens} tweaks={tweaks} onToken={setToken} onFrame={onFrame} rev={rev} />
-      )}
-
-      <NotesPanel open={drawer} list={list} tweaks={tweaks}
-        onOpen={(id, itemId) => {
-          goPage("screens");
-          const p = pins.find((x) => x.id === itemId);
-          requestAnimationFrame(() => canvas.current?.focus(id, p?.box));
-        }}
-        onDeleteNote={(id, noteId) => changeNotes(id, (notes[id] ?? []).filter((n) => n.id !== noteId))}
-        onDeleteTweak={(id) => updateTweaks((p) => ({ ...p, elements: p.elements.filter((e) => e.id !== id) }))}
-        onResetToken={(name) => updateTweaks((p) => { const t = { ...p.tokens }; delete t[name]; return { ...p, tokens: t }; })}
-        onTokens={() => { goPage("design"); setDrawer(false); }}
-        onClose={() => setDrawer(false)} />
+        <div className="side-body" role="tabpanel" id="panel-design" aria-labelledby="tab-design" hidden={tab !== "design"}>
+          {page === "design" ? <div ref={setRightSlot} className="side-slot" /> : inspector || (
+            <div className="empty">
+              <span className="empty-mark"><Icon name="select" size={20} className="flip" /></span>
+              <p>{wall.screens.length ? "Select an element on a screen to change its styles." : "Styles show up here once there are screens."}</p>
+              {wall.screens.length > 0 && <p className="empty-keys"><kbd>V</kbd> Select <kbd>C</kbd> Comment <kbd>R</kbd> Measure</p>}
+            </div>
+          )}
+        </div>
+        <div className="side-body" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={tab !== "changes"}>
+          <NotesPanel list={list} tweaks={tweaks}
+            onOpen={(id, itemId) => openScreen(id, pins.find((x) => x.id === itemId)?.box)}
+            onDeleteNote={(id, noteId) => changeNotes(id, (notes[id] ?? []).filter((n) => n.id !== noteId))}
+            onDeleteTweak={(id) => updateTweaks((p) => ({ ...p, elements: p.elements.filter((e) => e.id !== id) }))}
+            onResetToken={(name) => updateTweaks((p) => { const t = { ...p.tokens }; delete t[name]; return { ...p, tokens: t }; })}
+            onTokens={() => { goPage("design"); setTab("design"); }} />
+        </div>
+        <RunPanel run={companion.run} error={companion.error}
+          onCancel={() => companion.act("/api/run/cancel")}
+          onPullRequest={() => companion.act("/api/run/pr")}
+          onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }} />
+      </aside>
     </div>
     </SwatchContext.Provider>
   );
