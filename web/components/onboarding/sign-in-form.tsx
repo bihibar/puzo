@@ -158,7 +158,7 @@ function SignInForm() {
           </Field>
 
           <Button type="submit" size="lg">
-            {signUp ? "Create account" : "Sign in"}
+            {signUp ? "Create my account" : "Sign in"}
             <RiArrowRightLine data-icon="inline-end" />
           </Button>
         </FieldGroup>
