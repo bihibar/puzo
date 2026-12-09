@@ -17,7 +17,7 @@ function ConnectStep() {
 
   // Running the command in a repository is what connects it.
   React.useEffect(() => {
-    if (fullName) addProject(fullName)
+    if (fullName) void addProject(fullName)
   }, [fullName])
 
   return (

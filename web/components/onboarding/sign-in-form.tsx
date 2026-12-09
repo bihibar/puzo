@@ -25,9 +25,10 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Spinner } from "@/components/ui/spinner"
 import { StepHeader } from "@/components/onboarding/shell"
-
-const next = "/onboarding/connect"
+import { authClient } from "@/lib/auth-client"
 
 type Mode = "sign-in" | "sign-up"
 type Errors = { email?: string; password?: string }
@@ -51,27 +52,80 @@ function SignInForm() {
   const [showPassword, setShowPassword] = React.useState(false)
   const [errors, setErrors] = React.useState<Errors>({})
 
-  // TODO(auth): no auth backend is wired yet. Both paths below move on to
-  // the next step without creating a session or checking credentials.
-  function continueWithGoogle() {
-    router.push(next)
+  // What went wrong with the whole attempt, as opposed to one field.
+  const [failure, setFailure] = React.useState<string | null>(null)
+  const [pending, setPending] = React.useState<"google" | "email" | null>(null)
+
+  async function continueWithGoogle() {
+    if (pending) return
+    setFailure(null)
+    setPending("google")
+    // On success the browser leaves for Google, so there is nothing to do here.
+    const { error } = await authClient.signIn.social({
+      provider: "google",
+      callbackURL: "/projects",
+      newUserCallbackURL: "/onboarding/connect",
+    })
+    if (error) {
+      setPending(null)
+      setFailure(
+        error.code === "PROVIDER_NOT_FOUND"
+          ? "Google sign-in isn't set up on this server yet. Use email and a password instead."
+          : "Couldn't start Google sign-in. Try again."
+      )
+    }
   }
 
-  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending) return
     const form = new FormData(event.currentTarget)
     const email = String(form.get("email") ?? "").trim()
     const password = String(form.get("password") ?? "")
 
     const found = validate(mode, email, password)
     setErrors(found)
+    setFailure(null)
     if (found.email || found.password) {
       const first = found.email ? "email" : "password"
       event.currentTarget.querySelector<HTMLInputElement>(`#${first}`)?.focus()
       return
     }
 
-    router.push(next)
+    setPending("email")
+    const { error } =
+      mode === "sign-up"
+        ? await authClient.signUp.email({
+            email,
+            password,
+            // There is no name field: start from the part before the @.
+            name: email.split("@")[0],
+          })
+        : await authClient.signIn.email({ email, password })
+
+    if (error) {
+      setPending(null)
+      if (
+        error.code === "USER_ALREADY_EXISTS" ||
+        error.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+      ) {
+        setFailure(
+          "An account with that email already exists. Sign in instead."
+        )
+      } else if (error.code === "INVALID_EMAIL_OR_PASSWORD") {
+        setFailure("That email and password don't match an account.")
+      } else if (error.status === 429) {
+        setFailure("Too many attempts. Wait a minute and try again.")
+      } else {
+        setFailure(
+          "Couldn't reach the server. Check your connection and try again."
+        )
+      }
+      return
+    }
+
+    // A new account connects its first project next; a returning one goes home.
+    router.push(mode === "sign-up" ? "/onboarding/connect" : "/projects")
   }
 
   const signUp = mode === "sign-up"
@@ -83,7 +137,7 @@ function SignInForm() {
         description={
           signUp
             ? "Every screen of your app on one canvas. Free, and it runs on your own Claude."
-            : "Sign in to get back to your wall."
+            : "Sign in to get back to your projects."
         }
       />
 
@@ -94,8 +148,13 @@ function SignInForm() {
             variant="outline"
             size="lg"
             onClick={continueWithGoogle}
+            disabled={pending !== null}
           >
-            <RiGoogleFill data-icon="inline-start" />
+            {pending === "google" ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <RiGoogleFill data-icon="inline-start" />
+            )}
             Continue with Google
           </Button>
 
@@ -157,9 +216,16 @@ function SignInForm() {
             )}
           </Field>
 
-          <Button type="submit" size="lg">
+          {failure && (
+            <Alert variant="destructive">
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          )}
+
+          <Button type="submit" size="lg" disabled={pending !== null}>
+            {pending === "email" && <Spinner data-icon="inline-start" />}
             {signUp ? "Create account" : "Sign in"}
-            <RiArrowRightLine data-icon="inline-end" />
+            {pending !== "email" && <RiArrowRightLine data-icon="inline-end" />}
           </Button>
         </FieldGroup>
       </form>
@@ -172,6 +238,7 @@ function SignInForm() {
           onClick={() => {
             setMode(signUp ? "sign-in" : "sign-up")
             setErrors({})
+            setFailure(null)
           }}
         >
           {signUp ? "Sign in" : "Create an account"}
