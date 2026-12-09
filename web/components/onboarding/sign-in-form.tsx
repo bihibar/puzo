@@ -158,7 +158,7 @@ function SignInForm() {
             Continue with Google
           </Button>
 
-          <FieldSeparator>or</FieldSeparator>
+          <FieldSeparator className="text-accent">or</FieldSeparator>
 
           <Field data-invalid={errors.email ? true : undefined}>
             <FieldLabel htmlFor="email">Email</FieldLabel>
@@ -234,7 +234,7 @@ function SignInForm() {
         {signUp ? "Already have an account?" : "New to Puzo?"}{" "}
         <Button
           variant="link"
-          className="h-auto px-0"
+          className="h-auto px-0 text-accent-foreground"
           onClick={() => {
             setMode(signUp ? "sign-in" : "sign-up")
             setErrors({})
