@@ -37,7 +37,7 @@ The package is `puzo-cli` on npm, because npm refuses the name `puzo` as too clo
 | `src/runs.mjs` | Runs Claude Code for "Map screens" and "Start changes". |
 | `src/capture.mjs` | `puzo-cli/capture`: save screens from a Playwright script. |
 | `board/` | The canvas (Vite + React), built into `dist/`. |
-| `web/` | The web app (Next.js): sign-in, onboarding, projects. See `web/README.md`. |
+| `web/` | The web app (Next.js): the coming-soon page, sign-in, onboarding, projects. See `web/README.md`. |
 
 ## Develop
 

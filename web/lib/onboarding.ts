@@ -1,5 +1,5 @@
 export const steps = [
-  { id: "account", label: "Account", href: "/" },
+  { id: "account", label: "Account", href: "/sign-in" },
   { id: "connect", label: "Connect", href: "/onboarding/connect" },
 ] as const
 

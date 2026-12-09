@@ -3,6 +3,12 @@
 The web app for Puzo: sign in, connect a project with one command, open its canvas.
 Next.js (App Router) with shadcn/ui in the Luma style on Base UI.
 
+Until Puzo opens, `/` is a coming-soon page that collects emails. Sign-in is at
+`/sign-in`. With `PUZO_COMING_SOON=1` set (as it is on the hosted app), the
+coming-soon page is all anyone can reach: `proxy.ts` sends every product page
+back to `/` and answers 404 for the APIs. Remove the variable and redeploy to
+open Puzo. It is not set on your own machine, so the product works there.
+
 ```bash
 npm run dev         # http://localhost:3000
 npm run typecheck
@@ -34,9 +40,10 @@ This app looks for it on `http://localhost:4900` and only reads its status.
 ## Accounts
 
 Sign-in is [Better Auth](https://www.better-auth.com): email and password
-always, Google when its keys are set. `proxy.ts` sends signed-out people to `/`
-and signed-in people from `/` to `/projects`, checking the session against the
-database. Projects are saved per account (`app/api/projects`).
+always, Google when its keys are set. `proxy.ts` sends signed-out people to
+`/sign-in` and signed-in people from `/sign-in` to `/projects`, checking the
+session against the database. Projects are saved per account
+(`app/api/projects`).
 
 It runs with nothing set up: without `DATABASE_URL`, accounts live in a SQLite
 file under `web/.data/`. Tables are created on the first request.
@@ -50,6 +57,16 @@ To run it for other people, copy `.env.example` to `.env.local` and fill in:
    https://console.cloud.google.com open APIs & Services, Credentials, Create
    credentials, OAuth client ID, type "Web application". The redirect URI is
    `<BETTER_AUTH_URL>/api/auth/callback/google`.
+
+## Waitlist
+
+The coming-soon page saves each email to the `waitlist` table (`lib/waitlist.ts`),
+in the same database as accounts. To read the list, run this against the
+database (for a hosted Puzo on Neon: the project's SQL Editor):
+
+```sql
+SELECT email, to_timestamp(created_at / 1000) AS joined FROM waitlist ORDER BY created_at;
+```
 
 ## Not wired yet
 

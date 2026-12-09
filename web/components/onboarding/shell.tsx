@@ -15,7 +15,7 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-svh flex-col">
       <header className="flex h-16 shrink-0 items-center justify-between gap-stack px-gutter">
         <Link
-          href="/"
+          href="/sign-in"
           className="rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
         >
           <Logo />

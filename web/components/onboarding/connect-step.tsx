@@ -213,7 +213,11 @@ function ConnectStep() {
       </ol>
 
       <StepFooter>
-        <Button variant="ghost" nativeButton={false} render={<Link href="/" />}>
+        <Button
+          variant="ghost"
+          nativeButton={false}
+          render={<Link href="/sign-in" />}
+        >
           <RiArrowLeftLine data-icon="inline-start" />
           Back
         </Button>

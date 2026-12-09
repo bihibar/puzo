@@ -25,7 +25,7 @@ function AccountMenu() {
   async function signOut() {
     await authClient.signOut()
     resetProjects()
-    router.push("/")
+    router.push("/sign-in")
   }
 
   return (

@@ -62,13 +62,26 @@ export async function query<Row>(
 
 /** Creates Puzo's own tables once. Better Auth creates its own. */
 export function ensureSchema() {
-  return (cache.__puzoSchema ??= query(
-    `CREATE TABLE IF NOT EXISTS project (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      full_name TEXT NOT NULL,
-      created_at BIGINT NOT NULL,
-      UNIQUE (user_id, full_name)
-    )`
-  ).then(() => undefined))
+  return (cache.__puzoSchema ??= (async () => {
+    await query(
+      `CREATE TABLE IF NOT EXISTS project (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        UNIQUE (user_id, full_name)
+      )`
+    )
+    // Emails left on the coming-soon page.
+    await query(
+      `CREATE TABLE IF NOT EXISTS waitlist (
+        email TEXT PRIMARY KEY,
+        created_at BIGINT NOT NULL
+      )`
+    )
+  })().catch((error) => {
+    // Don't remember a failed start: the next request tries again.
+    cache.__puzoSchema = undefined
+    throw error
+  }))
 }
