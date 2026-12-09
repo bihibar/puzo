@@ -30,7 +30,7 @@ function ProjectCanvas({ fullName }: { fullName: string }) {
 
   // Opening a project that is running here makes it one of your projects.
   React.useEffect(() => {
-    if (live) addProject(fullName)
+    if (live) void addProject(fullName)
   }, [live, fullName])
 
   // The canvas brings its own panels, with the way back to Projects in the

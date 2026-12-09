@@ -116,7 +116,7 @@ function ProjectCard({
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   variant="destructive"
-                  onClick={() => removeProject(project.fullName)}
+                  onClick={() => void removeProject(project.fullName)}
                 >
                   <RiDeleteBinLine />
                   Remove from Puzo

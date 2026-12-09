@@ -9,8 +9,8 @@ import { serve, loadWall } from "../src/server.mjs";
 import { repoInfo, findTools } from "../src/repo.mjs";
 import { createRunner } from "../src/runs.mjs";
 
-// TODO(launch): point this at the hosted app once it has an address.
-const APP_URL = (process.env.PUZO_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
+// The hosted web app. Set PUZO_APP_URL to use another one, e.g. http://localhost:3000 in development.
+const APP_URL = (process.env.PUZO_APP_URL || "https://puzo.tinkeringpixels.com").replace(/\/+$/, "");
 
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };

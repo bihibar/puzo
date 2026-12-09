@@ -3,7 +3,12 @@ import type { Metadata } from "next"
 export const site = {
   name: "Puzo",
   // Set NEXT_PUBLIC_SITE_URL in production so canonical and og:url are right.
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  url:
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    // On Vercel the production address is known without setting anything.
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : "http://localhost:3000"),
 }
 
 type PageMetadata = {

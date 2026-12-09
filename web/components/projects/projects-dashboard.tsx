@@ -29,7 +29,7 @@ function ProjectsDashboard() {
 
   // A repository becomes a project the moment Puzo is running in it.
   React.useEffect(() => {
-    if (running) addProject(running)
+    if (running) void addProject(running)
   }, [running])
 
   return (
@@ -40,7 +40,7 @@ function ProjectsDashboard() {
       </div>
 
       {!hydrated ? (
-        // The list lives in the browser, so the server can't know its length.
+        // The list belongs to the account and loads after the page does.
         <div className={grid} aria-hidden>
           <Skeleton className="aspect-4/3 rounded-4xl" />
           <Skeleton className="aspect-4/3 rounded-4xl max-sm:hidden" />

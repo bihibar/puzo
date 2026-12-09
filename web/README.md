@@ -31,32 +31,30 @@ The canvas is not served by this app. It is served by the `puzo` command running
 in the person's own repository (see the root README), and shown here in a frame.
 This app looks for it on `http://localhost:4900` and only reads its status.
 
+## Accounts
+
+Sign-in is [Better Auth](https://www.better-auth.com): email and password
+always, Google when its keys are set. `proxy.ts` sends signed-out people to `/`
+and signed-in people from `/` to `/projects`, checking the session against the
+database. Projects are saved per account (`app/api/projects`).
+
+It runs with nothing set up: without `DATABASE_URL`, accounts live in a SQLite
+file under `web/.data/`. Tables are created on the first request.
+
+To run it for other people, copy `.env.example` to `.env.local` and fill in:
+
+1. **`BETTER_AUTH_SECRET`** and **`BETTER_AUTH_URL`** (the address people open).
+2. **`DATABASE_URL`**: a Postgres connection string, for example from
+   https://neon.tech.
+3. **`GOOGLE_CLIENT_ID`** and **`GOOGLE_CLIENT_SECRET`**: in
+   https://console.cloud.google.com open APIs & Services, Credentials, Create
+   credentials, OAuth client ID, type "Web application". The redirect URI is
+   `<BETTER_AUTH_URL>/api/auth/callback/google`.
+
 ## Not wired yet
 
-- Sign-in creates no session (`TODO(auth)` in `components/onboarding/sign-in-form.tsx`).
-- Projects live in this browser's localStorage (`TODO(db)` in `lib/projects-store.ts`).
-- The canvas still has the board's own, older styling (`TODO(canvas)`).
+- Emails are not verified and there is no "forgot password" yet: both need a
+  way to send email.
+- The canvas page itself is served from the person's computer and has no
+  account check of its own. It only answers on localhost.
 - `npx puzo` needs the package published to npm (`TODO(launch)`).
-
-## Setting up accounts
-
-Private repositories need nothing: Puzo uses the git access already on the
-person's computer. Real accounts need two things from you.
-
-1. **A Postgres database.** Create a project at https://neon.tech and copy its
-   connection string.
-2. **A Google OAuth client.** In https://console.cloud.google.com open
-   APIs & Services, then Credentials, then Create credentials, then OAuth client ID,
-   type "Web application". Add the redirect URI
-   `http://localhost:3000/api/auth/callback/google`, and the same path on the
-   production domain once there is one.
-
-Put them in `web/.env.local`:
-
-```bash
-DATABASE_URL=postgres://...
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-BETTER_AUTH_SECRET=   # openssl rand -base64 32
-BETTER_AUTH_URL=http://localhost:3000
-```
