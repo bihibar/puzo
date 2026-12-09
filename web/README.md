@@ -58,6 +58,31 @@ To run it for other people, copy `.env.example` to `.env.local` and fill in:
    credentials, OAuth client ID, type "Web application". The redirect URI is
    `<BETTER_AUTH_URL>/api/auth/callback/google`.
 
+## Invites
+
+While `PUZO_COMING_SOON=1`, Puzo is invite-only: an account can be made, and can
+sign in (by password, Google or passkey), only for an email on the `invite` list.
+The rule lives in the Better Auth hooks in `lib/auth.ts`; `proxy.ts` also treats an
+account off the list as signed out.
+
+To invite someone:
+
+```bash
+cd web
+vercel env pull .env.production.local          # once, for the hosted database
+node --env-file=.env.production.local scripts/invite.mjs someone@example.com
+```
+
+(Without `--env-file` it uses the local SQLite database: `npm run invite -- someone@example.com`.)
+
+It adds the email to the list, makes the account and prints a temporary password
+once. Send it with the link to `/sign-in`. On first sign-in Puzo sends them to
+`/welcome`, where they add a passkey or set their own password; until then no other
+page opens, and afterwards the temporary password stops working.
+
+Also: `--reset` gives an existing account a new temporary password, `--remove`
+takes an email off the list, and `--list` shows the list and who has set up.
+
 ## Waitlist
 
 The coming-soon page saves each email to the `waitlist` table (`lib/waitlist.ts`),

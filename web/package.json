@@ -10,10 +10,12 @@
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
-    "check:seo": "node scripts/check-seo.mjs"
+    "check:seo": "node scripts/check-seo.mjs",
+    "invite": "node scripts/invite.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@better-auth/passkey": "^1.7.30",
     "@remixicon/react": "^4.9.0",
     "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",

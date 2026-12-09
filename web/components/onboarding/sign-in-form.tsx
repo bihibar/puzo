@@ -6,6 +6,7 @@ import {
   RiArrowRightLine,
   RiEyeLine,
   RiEyeOffLine,
+  RiFingerprintLine,
   RiGoogleFill,
 } from "@remixicon/react"
 
@@ -46,15 +47,81 @@ function validate(mode: Mode, email: string, password: string): Errors {
   return errors
 }
 
-function SignInForm() {
+// What an error from Better Auth means to the person signing in.
+function explain(error: { code?: string; status?: number }) {
+  if (error.code === "NOT_INVITED" || error.status === 403)
+    return "Puzo is invite-only for now, and this email isn't on the list. Ask the person who invited you to check the address."
+  if (
+    error.code === "USER_ALREADY_EXISTS" ||
+    error.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
+  )
+    return "An account with that email already exists. Sign in instead."
+  if (error.code === "INVALID_EMAIL_OR_PASSWORD")
+    return "That email and password don't match an account."
+  if (error.status === 429)
+    return "Too many attempts. Wait a minute and try again."
+  return "Couldn't reach the server. Check your connection and try again."
+}
+
+/**
+ * Sign in, or make an account. `inviteOnly` (while Puzo is in coming-soon mode)
+ * leaves only signing in: accounts are made by invitation (scripts/invite.mjs).
+ */
+function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
   const router = useRouter()
-  const [mode, setMode] = React.useState<Mode>("sign-up")
+  const [mode, setMode] = React.useState<Mode>(
+    inviteOnly ? "sign-in" : "sign-up"
+  )
   const [showPassword, setShowPassword] = React.useState(false)
   const [errors, setErrors] = React.useState<Errors>({})
 
   // What went wrong with the whole attempt, as opposed to one field.
   const [failure, setFailure] = React.useState<string | null>(null)
-  const [pending, setPending] = React.useState<"google" | "email" | null>(null)
+  const [pending, setPending] = React.useState<
+    "google" | "email" | "passkey" | null
+  >(null)
+
+  // Google sends a refused sign-in back here with ?error=…
+  React.useEffect(() => {
+    const error = new URLSearchParams(window.location.search).get("error")
+    if (!error) return
+    window.history.replaceState(null, "", "/sign-in")
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL
+    setFailure(
+      /invit|forbidden|unable_to_create_user|signup_disabled/i.test(error)
+        ? explain({ code: "NOT_INVITED" })
+        : "Google sign-in didn't finish. Try again, or use your email and password."
+    )
+  }, [])
+
+  // A browser that has a Puzo passkey offers it right in the email field.
+  React.useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      if (!(await PublicKeyCredential.isConditionalMediationAvailable?.()))
+        return
+      const { error } = await authClient.signIn.passkey({ autoFill: true })
+      if (!cancelled && !error) router.push("/projects")
+    })().catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [router])
+
+  async function signInWithPasskey() {
+    if (pending) return
+    setFailure(null)
+    setPending("passkey")
+    const { error } = await authClient.signIn.passkey()
+    if (error) {
+      setPending(null)
+      // A closed prompt is not a failure worth a message.
+      if (!("code" in error && error.code === "AUTH_CANCELLED"))
+        setFailure(explain(error))
+      return
+    }
+    router.push("/projects")
+  }
 
   async function continueWithGoogle() {
     if (pending) return
@@ -65,6 +132,8 @@ function SignInForm() {
       provider: "google",
       callbackURL: "/projects",
       newUserCallbackURL: "/onboarding/connect",
+      // A refused Google sign-in (say, an email off the invite list) comes back here
+      errorCallbackURL: "/sign-in",
     })
     if (error) {
       setPending(null)
@@ -105,22 +174,7 @@ function SignInForm() {
 
     if (error) {
       setPending(null)
-      if (
-        error.code === "USER_ALREADY_EXISTS" ||
-        error.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL"
-      ) {
-        setFailure(
-          "An account with that email already exists. Sign in instead."
-        )
-      } else if (error.code === "INVALID_EMAIL_OR_PASSWORD") {
-        setFailure("That email and password don't match an account.")
-      } else if (error.status === 429) {
-        setFailure("Too many attempts. Wait a minute and try again.")
-      } else {
-        setFailure(
-          "Couldn't reach the server. Check your connection and try again."
-        )
-      }
+      setFailure(explain(error))
       return
     }
 
@@ -134,11 +188,19 @@ function SignInForm() {
   return (
     <>
       <StepHeader
-        title={signUp ? "Create your Puzo account" : "Welcome back"}
+        title={
+          signUp
+            ? "Create your Puzo account"
+            : inviteOnly
+              ? "Sign in to Puzo"
+              : "Welcome back"
+        }
         description={
           signUp
             ? "Every screen of your app on one canvas. Free, and it runs on your own Claude."
-            : "Sign in to get back to your projects."
+            : inviteOnly
+              ? "Puzo is invite-only for now. Use the email and password from your invite, or your passkey."
+              : "Sign in to get back to your projects."
         }
       />
 
@@ -158,6 +220,22 @@ function SignInForm() {
             )}
             Continue with Google
           </Button>
+          {!signUp && (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={signInWithPasskey}
+              disabled={pending !== null}
+            >
+              {pending === "passkey" ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RiFingerprintLine data-icon="inline-start" />
+              )}
+              Sign in with a passkey
+            </Button>
+          )}
 
           <FieldSeparator className="text-accent">or</FieldSeparator>
 
@@ -167,7 +245,7 @@ function SignInForm() {
               id="email"
               name="email"
               type="email"
-              autoComplete="email"
+              autoComplete="email webauthn"
               spellCheck={false}
               placeholder="you@example.com"
               aria-invalid={errors.email ? true : undefined}
@@ -231,20 +309,22 @@ function SignInForm() {
         </FieldGroup>
       </form>
 
-      <p className="text-center text-muted-foreground">
-        {signUp ? "Already have an account?" : "New to Puzo?"}{" "}
-        <Button
-          variant="link"
-          className="h-8 px-1 text-accent-foreground"
-          onClick={() => {
-            setMode(signUp ? "sign-in" : "sign-up")
-            setErrors({})
-            setFailure(null)
-          }}
-        >
-          {signUp ? "Sign in" : "Create an account"}
-        </Button>
-      </p>
+      {!inviteOnly && (
+        <p className="text-center text-muted-foreground">
+          {signUp ? "Already have an account?" : "New to Puzo?"}{" "}
+          <Button
+            variant="link"
+            className="h-8 px-1 text-accent-foreground"
+            onClick={() => {
+              setMode(signUp ? "sign-in" : "sign-up")
+              setErrors({})
+              setFailure(null)
+            }}
+          >
+            {signUp ? "Sign in" : "Create an account"}
+          </Button>
+        </p>
+      )}
     </>
   )
 }

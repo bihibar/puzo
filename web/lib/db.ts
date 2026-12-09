@@ -72,6 +72,13 @@ export function ensureSchema() {
         UNIQUE (user_id, full_name)
       )`
     )
+    // Emails that may have an account while Puzo is invite-only (lib/invites.ts).
+    await query(
+      `CREATE TABLE IF NOT EXISTS invite (
+        email TEXT PRIMARY KEY,
+        created_at BIGINT NOT NULL
+      )`
+    )
     // Emails left on the coming-soon page.
     await query(
       `CREATE TABLE IF NOT EXISTS waitlist (

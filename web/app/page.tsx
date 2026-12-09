@@ -1,3 +1,5 @@
+import Link from "next/link"
+
 import { Logo } from "@/components/brand/logo"
 import { WaitlistForm } from "@/components/landing/waitlist-form"
 import { pageMetadata } from "@/lib/metadata"
@@ -24,6 +26,15 @@ export default function ComingSoonPage() {
         </p>
       </div>
       <WaitlistForm />
+      <p className="text-muted-foreground">
+        Have an invite?{" "}
+        <Link
+          href="/sign-in"
+          className="inline-flex h-8 items-center rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
+        >
+          Sign in
+        </Link>
+      </p>
     </main>
   )
 }

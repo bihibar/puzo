@@ -1,4 +1,5 @@
 import { SignInForm } from "@/components/onboarding/sign-in-form"
+import { inviteOnly } from "@/lib/invites"
 import { pageMetadata } from "@/lib/metadata"
 
 export const metadata = pageMetadata({
@@ -10,5 +11,5 @@ export const metadata = pageMetadata({
 })
 
 export default function SignInPage() {
-  return <SignInForm />
+  return <SignInForm inviteOnly={inviteOnly} />
 }
