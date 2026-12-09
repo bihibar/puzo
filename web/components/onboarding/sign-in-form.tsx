@@ -77,8 +77,11 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
 
   // What went wrong with the whole attempt, as opposed to one field.
   const [failure, setFailure] = React.useState<string | null>(null)
+  // Invite-only sign-in asks for the email first, and only shows the ways to
+  // sign in once the invite list has it. This holds the email that passed.
+  const [invited, setInvited] = React.useState<string | null>(null)
   const [pending, setPending] = React.useState<
-    "google" | "email" | "passkey" | null
+    "google" | "email" | "passkey" | "check" | null
   >(null)
 
   // Google sends a refused sign-in back here with ?error=…
@@ -145,6 +148,57 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
     }
   }
 
+  // Invite-only, step 1: is this email on the list?
+  async function checkInvite(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending) return
+    const field = event.currentTarget.querySelector<HTMLInputElement>("#email")
+    const email = String(
+      new FormData(event.currentTarget).get("email") ?? ""
+    ).trim()
+    const found = validate("sign-in", email, "-")
+    setFailure(null)
+    setErrors(found)
+    if (found.email) {
+      field?.focus()
+      return
+    }
+
+    setPending("check")
+    const response = await fetch("/api/invite/check", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email }),
+    }).catch(() => null)
+    setPending(null)
+    const data = (await response?.json().catch(() => null)) as {
+      invited?: boolean
+      error?: string
+    } | null
+
+    if (!response || !data) {
+      setFailure(
+        "Couldn't reach the server. Check your connection and try again."
+      )
+    } else if (!response.ok) {
+      setFailure(data.error ?? "Something went wrong. Try again.")
+    } else if (!data.invited) {
+      setErrors({
+        email:
+          "This email isn't on the invite list. Check it matches your invite, or join the waitlist on the front page.",
+      })
+      field?.focus()
+    } else {
+      setInvited(email)
+      setErrors({})
+    }
+  }
+
+  // Step 2 opens with the password field ready to type in.
+  React.useEffect(() => {
+    if (invited) document.getElementById("password")?.focus()
+  }, [invited])
+
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
@@ -183,6 +237,40 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
   }
 
   const signUp = mode === "sign-up"
+  const otherWays = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        onClick={continueWithGoogle}
+        disabled={pending !== null}
+      >
+        {pending === "google" ? (
+          <Spinner data-icon="inline-start" />
+        ) : (
+          <RiGoogleFill data-icon="inline-start" />
+        )}
+        Continue with Google
+      </Button>
+      {!signUp && (
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={signInWithPasskey}
+          disabled={pending !== null}
+        >
+          {pending === "passkey" ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <RiFingerprintLine data-icon="inline-start" />
+          )}
+          Sign in with a passkey
+        </Button>
+      )}
+    </>
+  )
   useHideProgress(!signUp)
 
   return (
@@ -198,116 +286,163 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
         description={
           signUp
             ? "Every screen of your app on one canvas. Free, and it runs on your own Claude."
-            : inviteOnly
-              ? "Puzo is invite-only for now. Use the email and password from your invite, or your passkey."
-              : "Sign in to get back to your projects."
+            : inviteOnly && !invited
+              ? "Puzo is invite-only for now. Enter the email your invite went to."
+              : inviteOnly
+                ? "Use the password from your invite, or your passkey."
+                : "Sign in to get back to your projects."
         }
       />
 
-      <form noValidate onSubmit={onSubmit}>
-        <FieldGroup>
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={continueWithGoogle}
-            disabled={pending !== null}
-          >
-            {pending === "google" ? (
-              <Spinner data-icon="inline-start" />
-            ) : (
-              <RiGoogleFill data-icon="inline-start" />
-            )}
-            Continue with Google
-          </Button>
-          {!signUp && (
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              onClick={signInWithPasskey}
-              disabled={pending !== null}
-            >
-              {pending === "passkey" ? (
-                <Spinner data-icon="inline-start" />
-              ) : (
-                <RiFingerprintLine data-icon="inline-start" />
-              )}
-              Sign in with a passkey
-            </Button>
-          )}
-
-          <FieldSeparator className="text-accent">or</FieldSeparator>
-
-          <Field data-invalid={errors.email ? true : undefined}>
-            <FieldLabel htmlFor="email">Email</FieldLabel>
-            <Input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email webauthn"
-              spellCheck={false}
-              placeholder="you@example.com"
-              aria-invalid={errors.email ? true : undefined}
-              aria-describedby={errors.email ? "email-error" : undefined}
-            />
-            {errors.email && (
-              <FieldError id="email-error">{errors.email}</FieldError>
-            )}
-          </Field>
-
-          <Field data-invalid={errors.password ? true : undefined}>
-            <FieldLabel htmlFor="password">Password</FieldLabel>
-            <InputGroup>
-              <InputGroupInput
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete={signUp ? "new-password" : "current-password"}
-                aria-invalid={errors.password ? true : undefined}
-                aria-describedby={
-                  errors.password
-                    ? "password-error"
-                    : signUp
-                      ? "password-hint"
-                      : undefined
-                }
+      {inviteOnly && !invited ? (
+        <form noValidate onSubmit={checkInvite}>
+          <FieldGroup>
+            <Field data-invalid={errors.email ? true : undefined}>
+              <FieldLabel htmlFor="email">Email</FieldLabel>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email webauthn"
+                autoFocus
+                spellCheck={false}
+                placeholder="you@example.com"
+                aria-invalid={errors.email ? true : undefined}
+                aria-describedby={errors.email ? "email-error" : undefined}
               />
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((shown) => !shown)}
-                >
-                  {showPassword ? <RiEyeOffLine /> : <RiEyeLine />}
-                </InputGroupButton>
-              </InputGroupAddon>
-            </InputGroup>
-            {errors.password ? (
-              <FieldError id="password-error">{errors.password}</FieldError>
-            ) : (
-              signUp && (
-                <FieldDescription id="password-hint">
-                  At least 8 characters.
-                </FieldDescription>
-              )
+              {errors.email && (
+                <FieldError id="email-error">{errors.email}</FieldError>
+              )}
+            </Field>
+            {failure && (
+              <Alert variant="destructive">
+                <AlertDescription>{failure}</AlertDescription>
+              </Alert>
             )}
-          </Field>
+            <Button type="submit" size="lg" disabled={pending !== null}>
+              {pending === "check" && <Spinner data-icon="inline-start" />}
+              Continue
+              {pending !== "check" && (
+                <RiArrowRightLine data-icon="inline-end" />
+              )}
+            </Button>
+          </FieldGroup>
+        </form>
+      ) : (
+        <form noValidate onSubmit={onSubmit}>
+          <FieldGroup>
+            {!inviteOnly && (
+              <>
+                {otherWays}
+                <FieldSeparator className="text-accent">or</FieldSeparator>
+              </>
+            )}
 
-          {failure && (
-            <Alert variant="destructive">
-              <AlertDescription>{failure}</AlertDescription>
-            </Alert>
-          )}
+            <Field data-invalid={errors.email ? true : undefined}>
+              <FieldLabel htmlFor="email">Email</FieldLabel>
+              {invited ? (
+                <InputGroup>
+                  <InputGroupInput
+                    id="email"
+                    name="email"
+                    type="email"
+                    autoComplete="email webauthn"
+                    readOnly
+                    value={invited}
+                  />
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      variant="secondary"
+                      onClick={() => {
+                        setInvited(null)
+                        setErrors({})
+                        setFailure(null)
+                      }}
+                    >
+                      Change
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                </InputGroup>
+              ) : (
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email webauthn"
+                  spellCheck={false}
+                  placeholder="you@example.com"
+                  aria-invalid={errors.email ? true : undefined}
+                  aria-describedby={errors.email ? "email-error" : undefined}
+                />
+              )}
+              {errors.email && (
+                <FieldError id="email-error">{errors.email}</FieldError>
+              )}
+            </Field>
 
-          <Button type="submit" size="lg" disabled={pending !== null}>
-            {pending === "email" && <Spinner data-icon="inline-start" />}
-            {signUp ? "Create my account" : "Sign in"}
-            {pending !== "email" && <RiArrowRightLine data-icon="inline-end" />}
-          </Button>
-        </FieldGroup>
-      </form>
+            <Field data-invalid={errors.password ? true : undefined}>
+              <FieldLabel htmlFor="password">Password</FieldLabel>
+              <InputGroup>
+                <InputGroupInput
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={signUp ? "new-password" : "current-password"}
+                  aria-invalid={errors.password ? true : undefined}
+                  aria-describedby={
+                    errors.password
+                      ? "password-error"
+                      : signUp
+                        ? "password-hint"
+                        : undefined
+                  }
+                />
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((shown) => !shown)}
+                  >
+                    {showPassword ? <RiEyeOffLine /> : <RiEyeLine />}
+                  </InputGroupButton>
+                </InputGroupAddon>
+              </InputGroup>
+              {errors.password ? (
+                <FieldError id="password-error">{errors.password}</FieldError>
+              ) : (
+                signUp && (
+                  <FieldDescription id="password-hint">
+                    At least 8 characters.
+                  </FieldDescription>
+                )
+              )}
+            </Field>
+
+            {failure && (
+              <Alert variant="destructive">
+                <AlertDescription>{failure}</AlertDescription>
+              </Alert>
+            )}
+
+            <Button type="submit" size="lg" disabled={pending !== null}>
+              {pending === "email" && <Spinner data-icon="inline-start" />}
+              {signUp ? "Create my account" : "Sign in"}
+              {pending !== "email" && (
+                <RiArrowRightLine data-icon="inline-end" />
+              )}
+            </Button>
+            {inviteOnly && (
+              <>
+                <FieldSeparator>or</FieldSeparator>
+                {otherWays}
+              </>
+            )}
+          </FieldGroup>
+        </form>
+      )}
 
       {!inviteOnly && (
         <p className="text-center text-muted-foreground">

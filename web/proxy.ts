@@ -6,6 +6,7 @@ import { inviteOnly, isInvited } from "@/lib/invites"
 // Who may see what:
 //   /             the coming-soon page. Open to everyone, so it isn't matched here.
 //   /api/auth/…   Better Auth. It applies the invite list itself (lib/auth.ts).
+//   /api/invite/check  whether an email is invited, asked before signing in.
 //   /sign-in      signed-in people go on to their projects.
 //   /welcome      an invited account replaces its temporary password here, and
 //                 can't open anything else until it has.
@@ -20,6 +21,8 @@ export async function proxy(request: NextRequest) {
   const go = (to: string) => NextResponse.redirect(new URL(to, request.url))
 
   if (pathname.startsWith("/api/auth/")) return NextResponse.next()
+  // Asked before anyone is signed in: is this email invited?
+  if (pathname === "/api/invite/check") return NextResponse.next()
   // The design system is a public reference once Puzo is open.
   if (pathname === "/design-system")
     return inviteOnly ? go("/") : NextResponse.next()
