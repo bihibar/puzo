@@ -16,6 +16,14 @@ function open(): Db {
   const url = process.env.DATABASE_URL
   if (url) return { pool: new Pool({ connectionString: url }), sqlite: null }
 
+  // A host like Vercel has no disk to keep a file on, so say what is missing
+  // instead of failing on the write.
+  if (process.env.VERCEL) {
+    throw new Error(
+      "DATABASE_URL is not set. Add a Postgres connection string in the project's environment variables."
+    )
+  }
+
   const dir = path.join(process.cwd(), ".data")
   fs.mkdirSync(dir, { recursive: true })
   return { pool: null, sqlite: new DatabaseSync(path.join(dir, "puzo.sqlite")) }
