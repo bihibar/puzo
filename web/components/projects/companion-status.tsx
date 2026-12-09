@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { RiCheckLine, RiErrorWarningLine } from "@remixicon/react"
 
 import {
@@ -71,11 +72,18 @@ function CompanionStatus({
           </span>
         </ItemTitle>
         <ItemDescription>
-          {!linked
-            ? "Puzo opened its board in another tab. Add a GitHub remote to see it here."
-            : claude.available
-              ? `Claude Code ${claude.version ?? ""} is ready, with your own sign-in.`
-              : "Claude Code isn't installed, so changes can be copied as a prompt but not run for you."}
+          {!linked ? (
+            "Puzo opened its board in another tab. Add a GitHub remote to see it here."
+          ) : claude.available && claude.signedIn !== false ? (
+            `Claude Code ${claude.version ?? ""} is ready, with your own sign-in.`
+          ) : (
+            <>
+              {claude.available
+                ? "Claude Code isn't signed in yet, so Puzo can't make changes for you. "
+                : "Claude Code isn't installed yet, so Puzo can't make changes for you. "}
+              <Link href="/onboarding/connect">See how to set it up</Link>
+            </>
+          )}
         </ItemDescription>
       </ItemContent>
       {children}

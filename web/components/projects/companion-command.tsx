@@ -7,12 +7,12 @@ import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
-  InputGroupInput,
+  InputGroupTextarea,
 } from "@/components/ui/input-group"
 import { COMPANION_COMMAND } from "@/lib/companion"
 
-/** The one command that connects a project, with a copy button. */
-function CompanionCommand() {
+/** A terminal command with a copy button. Long ones wrap instead of being cut off. */
+function CopyCommand({ command, label }: { command: string; label: string }) {
   const [copied, setCopied] = React.useState(false)
 
   React.useEffect(() => {
@@ -23,7 +23,7 @@ function CompanionCommand() {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(COMPANION_COMMAND)
+      await navigator.clipboard.writeText(command)
       setCopied(true)
     } catch {
       // Clipboard blocked: the command is still there to select by hand.
@@ -35,11 +35,12 @@ function CompanionCommand() {
       <InputGroupAddon align="inline-start">
         <RiTerminalLine />
       </InputGroupAddon>
-      <InputGroupInput
+      <InputGroupTextarea
         readOnly
-        value={COMPANION_COMMAND}
-        aria-label="Command to run in your project's folder"
-        className="font-mono"
+        rows={1}
+        value={command}
+        aria-label={label}
+        className="min-h-0 pl-1.5 font-mono wrap-anywhere"
         onFocus={(event) => event.currentTarget.select()}
       />
       <InputGroupAddon align="inline-end">
@@ -56,4 +57,14 @@ function CompanionCommand() {
   )
 }
 
-export { CompanionCommand }
+/** The one command that connects a project. */
+function CompanionCommand() {
+  return (
+    <CopyCommand
+      command={COMPANION_COMMAND}
+      label="Command to run in your project's folder"
+    />
+  )
+}
+
+export { CompanionCommand, CopyCommand }

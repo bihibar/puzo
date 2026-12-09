@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "./icons";
-import type { Run } from "./run";
+import type { Run, Status } from "./run";
 
 const clock = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -69,8 +69,23 @@ export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss }: {
   );
 }
 
+const INSTALL = /Win/.test(navigator.platform) ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash";
+
+/** What stands between this computer and running Claude from the board, and how to fix it. */
+export function ClaudeSetup({ claude }: { claude: Status["claude"] }) {
+  return claude.available ? (
+    <p>Claude Code is installed but not signed in. Run <code>claude</code> in a terminal and sign in. This page notices by itself.</p>
+  ) : (
+    <>
+      <p>Puzo uses Claude Code to do this, with your own Claude plan. Install it by running this in a terminal:</p>
+      <code className="setup-command">{INSTALL}</code>
+      <p>Then run <code>claude</code> once and sign in. This page notices by itself. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer">Other ways to install</a></p>
+    </>
+  );
+}
+
 /** Shown over an empty wall: nothing has been captured yet. */
-export function EmptyWall({ canRun, hasRepo, busy, onMap }: { canRun: boolean; hasRepo: boolean; busy: boolean; onMap: () => void }) {
+export function EmptyWall({ canRun, status, busy, onMap }: { canRun: boolean; status: Status | null; busy: boolean; onMap: () => void }) {
   return (
     <div className="empty-wall" data-feedback-toolbar>
       <span className="empty-mark"><Icon name="layers" size={22} /></span>
@@ -80,8 +95,8 @@ export function EmptyWall({ canRun, hasRepo, busy, onMap }: { canRun: boolean; h
           <p>Claude can read this repository, find its screens and capture them. It runs on your computer with your own Claude, and only writes inside <code>.puzo/</code>.</p>
           <button className="primary" onClick={onMap} disabled={busy}>{busy ? "Mapping your screens" : "Map screens with Claude"}</button>
         </>
-      ) : hasRepo ? (
-        <p>Install <a href="https://claude.com/product/claude-code" target="_blank" rel="noreferrer">Claude Code</a> and restart Puzo to have the screens mapped for you, or fill the wall from your own Playwright script with <code>puzo/capture</code>.</p>
+      ) : status?.repo ? (
+        <ClaudeSetup claude={status.claude} />
       ) : (
         <p>Fill this wall from a Playwright script with <code>puzo/capture</code>.</p>
       )}

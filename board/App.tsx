@@ -13,7 +13,7 @@ import { Icon, type IconName } from "./icons";
 import { layout } from "./layout";
 import { boxOf, buildPrompt, entries } from "./prompt";
 import { useCompanion } from "./run";
-import { EmptyWall, RunPanel } from "./RunPanel";
+import { ClaudeSetup, EmptyWall, RunPanel } from "./RunPanel";
 import { fetchNotes, write } from "./store";
 import { applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
 import type { VariantEdit } from "./variants";
@@ -339,7 +339,7 @@ export function App() {
               <span className="dock-rule" />
               <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
             </div>
-            {wall.screens.length === 0 && <EmptyWall canRun={canRun} hasRepo={!!companion.status?.repo} busy={!!busy} onMap={() => companion.act("/api/run/map")} />}
+            {wall.screens.length === 0 && <EmptyWall canRun={canRun} status={companion.status} busy={!!busy} onMap={() => companion.act("/api/run/map")} />}
           </>
         ) : page === "app" ? (
           <>
@@ -386,6 +386,12 @@ export function App() {
             onResetToken={(name) => updateTweaks((p) => { const t = { ...p.tokens }; delete t[name]; return { ...p, tokens: t }; })}
             onTokens={() => { goPage("design"); setTab("design"); }} />
         </div>
+        {companion.status?.repo && !canRun && wall.screens.length > 0 && (
+          <section className="side-note" aria-label="Claude Code">
+            <h3>Have Claude make these changes</h3>
+            <ClaudeSetup claude={companion.status.claude} />
+          </section>
+        )}
         <RunPanel run={companion.run} error={companion.error}
           onCancel={() => companion.act("/api/run/cancel")}
           onPullRequest={() => companion.act("/api/run/pr")}

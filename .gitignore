@@ -5,3 +5,6 @@ example/wall
 
 # third-party skills: restore them with `npx skills install` (see skills-lock.json)
 .claude/skills/
+
+# Vercel project link
+.vercel

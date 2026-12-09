@@ -12,7 +12,11 @@ In a project that is a git repository:
 npx puzo
 ```
 
-That starts Puzo for the project and opens its canvas. From there:
+That starts Puzo for the project and opens its canvas.
+
+Puzo needs [Claude Code](https://code.claude.com/docs/en/setup) to map screens and make changes. If it is missing or signed out, the canvas and the setup page show how to install it and sign in, and notice by themselves once that is done. Without it you can still mark up screens and copy the prompt.
+
+From there:
 
 1. **Map screens with Claude.** Claude Code reads the repository, finds its screens and captures them. It only writes inside `.puzo/`.
 2. **Mark them up.** Select an element to change its styles and tokens (V), leave a note on it (C), or measure and change its padding and gaps (R).

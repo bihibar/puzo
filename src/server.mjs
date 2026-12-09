@@ -42,7 +42,7 @@ const originOf = (s) => { try { return new URL(s); } catch { return null; } };
  *   - other sites can't read responses, and can't put the board in a frame.
  */
 export function serve(dir, port, opts = {}) {
-  const { repo = null, tools = null, runner = null, appUrl = null } = opts;
+  const { repo = null, tools = null, refreshTools = null, runner = null, appUrl = null } = opts;
   const app = appUrl ? originOf(appUrl)?.origin : null;
   // The web app, or any page served from this machine, may read the status.
   const mayRead = (origin) => { const u = originOf(origin); return !!u && (u.origin === app || (u.protocol === "http:" && LOCAL.test(u.hostname))); };
@@ -70,13 +70,14 @@ export function serve(dir, port, opts = {}) {
         if (origin && mayRead(origin)) { res.setHeader("access-control-allow-origin", origin); res.setHeader("vary", "origin"); }
         if (req.method === "OPTIONS") { res.setHeader("access-control-allow-private-network", "true"); res.setHeader("access-control-allow-methods", "GET"); return send(res, 204, ""); }
         const wall = loadWall(dir);
+        const now = refreshTools ? await refreshTools() : tools;
         return send(res, 200, {
           app: "puzo", version: VERSION,
           appUrl: app,
           repo: repo && { name: repo.name, fullName: repo.fullName, branch: repo.branch, hasRemote: repo.hasRemote },
           wall: { name: wall.name, screens: wall.screens.length, cover: wall.screens[0]?.id ?? null },
-          claude: tools?.claude ?? { available: false, version: null },
-          canRun: !!runner && !!tools?.claude.available,
+          claude: now?.claude ?? { available: false, version: null, signedIn: null },
+          canRun: !!runner && !!now?.claude.available && now.claude.signedIn !== false,
           run: runner?.current() ?? null,
         });
       }

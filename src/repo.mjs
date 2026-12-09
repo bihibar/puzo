@@ -34,11 +34,20 @@ export async function repoInfo(cwd) {
   };
 }
 
-/** Claude Code and the GitHub CLI, if they are installed. Claude Code brings its own sign-in. */
+/**
+ * Claude Code and the GitHub CLI, if they are installed. Claude Code brings its own sign-in:
+ * `signedIn` is true or false when it can say, and null when this version can't report it.
+ */
 export async function findTools(claudeBin = "claude") {
   const [claude, gh] = await Promise.all([sh(claudeBin, ["--version"]), sh("gh", ["--version"])]);
+  let signedIn = null;
+  if (claude.ok) {
+    const auth = await sh(claudeBin, ["auth", "status"]);
+    // only the yes or no is read: the account's details stay where they are
+    try { const v = JSON.parse(auth.stdout).loggedIn; if (typeof v === "boolean") signedIn = v; } catch { /* an older Claude Code */ }
+  }
   return {
-    claude: claude.ok ? { available: true, version: claude.stdout.split(/\s+/)[0] } : { available: false, version: null },
+    claude: claude.ok ? { available: true, version: claude.stdout.split(/\s+/)[0], signedIn } : { available: false, version: null, signedIn: null },
     gh: { available: gh.ok },
   };
 }

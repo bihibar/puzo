@@ -22,8 +22,30 @@ export type CompanionStatus = {
     hasRemote: boolean
   } | null
   wall: { name: string; screens: number; cover: string | null }
-  claude: { available: boolean; version: string | null }
+  claude: {
+    available: boolean
+    version: string | null
+    /** False when Claude Code is installed but signed out. Missing or null when it can't say. */
+    signedIn?: boolean | null
+  }
   canRun: boolean
+}
+
+/** How to get Claude Code, the tool Puzo uses to make changes. */
+export const CLAUDE_INSTALL = {
+  unix: "curl -fsSL https://claude.ai/install.sh | bash",
+  windows: "irm https://claude.ai/install.ps1 | iex",
+  docs: "https://code.claude.com/docs/en/setup",
+} as const
+
+/** Where this computer stands with Claude Code, as far as the companion can tell. */
+export function claudeState(
+  companion: Companion
+): "unknown" | "missing" | "signed-out" | "ready" {
+  if (!companion.found) return "unknown"
+  const { claude } = companion.status
+  if (!claude.available) return "missing"
+  return claude.signedIn === false ? "signed-out" : "ready"
 }
 
 export type Companion =

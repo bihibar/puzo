@@ -18,7 +18,7 @@ export type Status = {
   /** The Puzo web app this board can be shown inside, if any. */
   appUrl: string | null;
   repo: { name: string; fullName: string | null; branch: string | null; hasRemote: boolean } | null;
-  claude: { available: boolean; version: string | null };
+  claude: { available: boolean; version: string | null; signedIn: boolean | null };
   canRun: boolean;
   run: Run | null;
 };
@@ -46,6 +46,14 @@ export function useCompanion(onFinished: (run: Run) => void) {
       setRun(s.run);
     }).catch(() => { /* an older server without /api/status: the board still works */ });
   }, []);
+
+  // Claude Code missing or signed out: keep asking, so the board wakes up when that is fixed
+  const waiting = !!status?.repo && !status.canRun;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => { fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {}); }, 3000);
+    return () => clearInterval(t);
+  }, [waiting]);
 
   const live = settling(run);
   useEffect(() => {

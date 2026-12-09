@@ -50,7 +50,15 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main className="flex flex-1 justify-center px-gutter pt-[max(--spacing(8),12svh)] pb-section">
-        <div className="w-full max-w-form">{children}</div>
+        {/* The connect step shows terminal commands, which need the room. */}
+        <div
+          className={cn(
+            "w-full",
+            steps[current].id === "connect" ? "max-w-xl" : "max-w-form"
+          )}
+        >
+          {children}
+        </div>
       </main>
     </div>
   )

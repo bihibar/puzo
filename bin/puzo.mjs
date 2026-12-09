@@ -33,15 +33,26 @@ if (cmd === "start") {
   if (!fs.existsSync(path.join(home, ".gitignore"))) fs.writeFileSync(path.join(home, ".gitignore"), "*\n");
   if (!fs.existsSync(path.join(dir, "puzo.json"))) fs.writeFileSync(path.join(dir, "puzo.json"), JSON.stringify({ name: repo.name, projects: [] }, null, 2));
 
-  const tools = await findTools(process.env.PUZO_CLAUDE_BIN || "claude");
-  const runner = createRunner({ repo, wallDir: dir, tools, claudeBin: process.env.PUZO_CLAUDE_BIN || "claude" });
-  const port = await listen(dir, { repo, tools, runner, appUrl: APP_URL });
+  const claudeBin = process.env.PUZO_CLAUDE_BIN || "claude";
+  const tools = await findTools(claudeBin);
+  // Look again while a page is asking, so installing or signing in to Claude Code is noticed
+  // without restarting. Once everything is ready there is no need to look often.
+  let looked = Date.now();
+  const refreshTools = async () => {
+    const ready = tools.claude.available && tools.claude.signedIn !== false;
+    if (Date.now() - looked > (ready ? 30000 : 3000)) { looked = Date.now(); Object.assign(tools, await findTools(claudeBin)); }
+    return tools;
+  };
+  const runner = createRunner({ repo, wallDir: dir, tools, claudeBin });
+  const port = await listen(dir, { repo, tools, refreshTools, runner, appUrl: APP_URL });
   const wall = loadWall(dir);
   const local = `http://localhost:${port}`;
   const url = repo.fullName ? `${APP_URL}/projects/${repo.fullName}${port === 4900 ? "" : `?port=${port}`}` : local;
 
   say(`Puzo is connected to ${repo.fullName || repo.name} (${wall.screens.length} screen${wall.screens.length === 1 ? "" : "s"})`);
-  say(tools.claude.available ? `Claude Code ${tools.claude.version} found. It uses your own Claude sign-in.` : "Claude Code isn't installed, so changes can be copied as a prompt but not run from the canvas: https://claude.com/product/claude-code");
+  say(!tools.claude.available ? "Claude Code isn't installed yet. The page that opens shows how to install it; there is no need to restart Puzo afterwards."
+    : tools.claude.signedIn === false ? `Claude Code ${tools.claude.version} found, but it isn't signed in. Run \`claude\` in another terminal and sign in.`
+    : `Claude Code ${tools.claude.version} found. It uses your own Claude sign-in.`);
   if (!repo.fullName) say("No GitHub remote here, so this opens the board on its own.");
   say(`Open ${url}`);
   say("Leave this running. Press Ctrl+C to stop.");

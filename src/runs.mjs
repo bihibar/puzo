@@ -150,6 +150,7 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
 
   function begin(kind, label) {
     if (!tools.claude.available) throw new RunError(412, "Claude Code isn't installed on this computer.");
+    if (tools.claude.signedIn === false) throw new RunError(412, "Claude Code isn't signed in. Run `claude` in a terminal, sign in, and try again.");
     if (run?.status === "running") throw new RunError(409, "Claude is already working. Wait for it to finish or cancel it.");
     if (busy) throw new RunError(409, "The last run is still stopping. Try again in a moment.");
     const id = stamp();
