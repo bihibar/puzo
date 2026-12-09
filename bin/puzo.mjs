@@ -59,7 +59,7 @@ if (cmd === "start") {
   show(url);
 } else if (cmd === "open") {
   const dir = path.resolve(argv[1] && !argv[1].startsWith("-") ? argv[1] : ".");
-  if (!fs.existsSync(path.join(dir, "screens"))) { say(`No wall at ${dir}. Fill one with puzo/capture first (see the README).`); process.exit(1); }
+  if (!fs.existsSync(path.join(dir, "screens"))) { say(`No wall at ${dir}. Fill one with puzo-cli/capture first (see the README).`); process.exit(1); }
   const port = await listen(dir);
   const wall = loadWall(dir);
   const url = `http://localhost:${port}`;
@@ -70,5 +70,5 @@ if (cmd === "start") {
   say("puzo [--port 4900] [--no-open]              run inside a repository to connect it to Puzo");
   say("puzo open [dir] [--port 4900] [--no-open]   show a wall folder on its own");
   say("");
-  say("Fill a wall from a Playwright script:  import { createWall } from \"puzo/capture\"");
+  say("Fill a wall from a Playwright script:  import { createWall } from \"puzo-cli/capture\"");
 }

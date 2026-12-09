@@ -57,4 +57,3 @@ To run it for other people, copy `.env.example` to `.env.local` and fill in:
   way to send email.
 - The canvas page itself is served from the person's computer and has no
   account check of its own. It only answers on localhost.
-- `npx puzo` needs the package published to npm (`TODO(launch)`).

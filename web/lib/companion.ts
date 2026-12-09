@@ -7,8 +7,8 @@ import * as React from "react"
 // runs Claude Code there, with their own Claude sign-in. This app only ever
 // reads its status: it never sees code, keys or logins.
 
-// TODO(launch): `npx puzo` works once the package is published to npm.
-export const COMPANION_COMMAND = "npx puzo"
+// The package is `puzo-cli` on npm: the name `puzo` was refused as too close to others.
+export const COMPANION_COMMAND = "npx puzo-cli"
 const DEFAULT_PORT = 4900
 const PORT_KEY = "puzo.companion.port"
 

@@ -1,6 +1,6 @@
-// puzo/capture: put screens on a wall from your own Playwright script.
+// puzo-cli/capture: put screens on a wall from your own Playwright script.
 //
-//   import { createWall } from "puzo/capture";
+//   import { createWall } from "puzo-cli/capture";
 //   const wall = createWall("./wall", { name: "My app" });
 //   await wall.shot(page, { project: "Student", topic: "Home", name: "Home" });
 //

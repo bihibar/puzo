@@ -9,7 +9,7 @@ Puzo is free and runs on your own computer, next to your code, with your own Cla
 In a project that is a git repository:
 
 ```bash
-npx puzo
+npx puzo-cli
 ```
 
 That starts Puzo for the project and opens its canvas.
@@ -26,7 +26,7 @@ From there:
 
 Everything Puzo keeps is in `.puzo/` inside the project. That folder ignores itself, so it never shows up in git.
 
-Until the package is published to npm, run `npm link` once in this repository, then use `puzo` instead of `npx puzo`.
+The package is `puzo-cli` on npm, because npm refuses the name `puzo` as too close to existing packages. The command it installs is still `puzo`.
 
 ## What is in this repository
 
@@ -35,7 +35,7 @@ Until the package is published to npm, run `npm link` once in this repository, t
 | `bin/puzo.mjs` | The command. `puzo` connects a repository, `puzo open <dir>` shows a wall folder on its own. |
 | `src/server.mjs` | The local server: the board, the wall's files, and the API the board uses. |
 | `src/runs.mjs` | Runs Claude Code for "Map screens" and "Start changes". |
-| `src/capture.mjs` | `puzo/capture`: save screens from a Playwright script. |
+| `src/capture.mjs` | `puzo-cli/capture`: save screens from a Playwright script. |
 | `board/` | The canvas (Vite + React), built into `dist/`. |
 | `web/` | The web app (Next.js): sign-in, onboarding, projects. See `web/README.md`. |
 

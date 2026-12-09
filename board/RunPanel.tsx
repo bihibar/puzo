@@ -98,7 +98,7 @@ export function EmptyWall({ canRun, status, busy, onMap }: { canRun: boolean; st
       ) : status?.repo ? (
         <ClaudeSetup claude={status.claude} />
       ) : (
-        <p>Fill this wall from a Playwright script with <code>puzo/capture</code>.</p>
+        <p>Fill this wall from a Playwright script with <code>puzo-cli/capture</code>.</p>
       )}
     </div>
   );
