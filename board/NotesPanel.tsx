@@ -2,7 +2,7 @@ import { useState } from "react";
 import { HowItWorks } from "./HowItWorks";
 import { Icon } from "./icons";
 import type { ScreenEntries } from "./prompt";
-import type { Tweaks } from "./tweaks";
+import { readable, type Tweaks } from "./tweaks";
 import type { Note, Screen } from "./types";
 
 export type Resolved = { s: Screen; n: Note };
@@ -65,7 +65,7 @@ export function NotesPanel({ list, resolved, tweaks, visible, onCopyScreen, onOp
                     <span className="note-num">D.{k + 1}</span>
                     <span className="note-body">
                       <span className="note-text">{name}</span>
-                      <span className="note-el"><s>{e.from}</s> → {e.to}</span>
+                      <span className="note-el"><s>{readable(e.from)}</s> → {readable(e.to)}</span>
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onResetToken(name)} aria-label={`Reset ${name}`} title="Reset token"><Icon name="undo" size={15} /></button>
@@ -107,7 +107,7 @@ export function NotesPanel({ list, resolved, tweaks, visible, onCopyScreen, onOp
                     <span className="note-num tweak">{e.num}</span>
                     <span className="note-body">
                       <span className="note-text">{e.t.text ? `“${e.t.text}”` : e.t.label}</span>
-                      <span className="note-el">{e.t.state ? `${e.t.state} · ` : ""}{[...Object.entries(e.t.variants ?? {}).map(([a, v]) => `${a} ${v.from ?? "none"} → ${v.to ?? "none"}`), ...Object.entries(e.t.props).map(([p, v]) => `${p} ${v.from} → ${v.to}`)].join(" · ")}</span>
+                      <span className="note-el">{e.t.state ? `${e.t.state} · ` : ""}{[...Object.entries(e.t.variants ?? {}).map(([a, v]) => `${a} ${v.from ?? "none"} → ${v.to ?? "none"}`), ...Object.entries(e.t.props).map(([p, v]) => `${p} ${readable(v.from)} → ${readable(v.to)}`)].join(" · ")}</span>
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onDeleteTweak(e.t.id)} aria-label={`Undo ${e.num}`} title="Undo this change"><Icon name="undo" size={15} /></button>

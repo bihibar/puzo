@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
@@ -7,9 +8,23 @@ import { Logo } from "@/components/brand/logo"
 import { steps, stepIndex } from "@/lib/onboarding"
 import { cn } from "@/lib/utils"
 
+// A step can say it isn't part of setting up, like signing back in to an
+// account that already exists. The progress bar then steps aside.
+const ProgressContext = React.createContext<(shown: boolean) => void>(() => {})
+
+/** Hides the setup progress while `hidden` is true. */
+function useHideProgress(hidden: boolean) {
+  const set = React.useContext(ProgressContext)
+  React.useEffect(() => {
+    set(!hidden)
+    return () => set(true)
+  }, [hidden, set])
+}
+
 function OnboardingShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const current = stepIndex(pathname)
+  const [showProgress, setShowProgress] = React.useState(true)
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -21,6 +36,7 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
           <Logo />
         </Link>
         <div
+          hidden={!showProgress}
           role="progressbar"
           aria-label="Setup progress"
           aria-valuemin={0}
@@ -57,7 +73,9 @@ function OnboardingShell({ children }: { children: React.ReactNode }) {
             steps[current].id === "connect" ? "max-w-xl" : "max-w-form"
           )}
         >
-          {children}
+          <ProgressContext.Provider value={setShowProgress}>
+            {children}
+          </ProgressContext.Provider>
         </div>
       </main>
     </div>
@@ -81,12 +99,12 @@ function StepHeader({
   )
 }
 
+// The way forward, at the end. There is no Back: the step before is signing
+// in, which an account that is signed in has no reason to see again.
 function StepFooter({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-control">
-      {children}
-    </div>
+    <div className="flex items-center justify-end gap-control">{children}</div>
   )
 }
 
-export { OnboardingShell, StepHeader, StepFooter }
+export { OnboardingShell, StepHeader, StepFooter, useHideProgress }

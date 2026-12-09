@@ -412,6 +412,8 @@ a.primary { gap: 7px; text-decoration: none; }
 /* a value that comes from a token: the token's name matters more than the raw value */
 .prop-row[data-bound] { grid-template-columns: 84px minmax(52px, 0.75fr) minmax(0, 1.25fr); }
 .prop-row[data-bound] .token-chip { width: 100%; max-width: none; }
+/* a hex value needs its seven characters; the token chip beside it gives way first */
+.prop-row[data-bound]:has(.field[data-kind="color"]) { grid-template-columns: 84px minmax(96px, 1fr) minmax(0, 1fr); }
 .prop-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .token-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 98px; height: 28px; padding: 0 7px; border: 0; border-radius: 7px; background: var(--sunken); color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; transition: transform 160ms var(--ease-out), background-color 150ms ease; }
 .token-chip > span:last-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -463,9 +465,9 @@ a.primary { gap: 7px; text-decoration: none; }
 .ds-kind-head { height: 28px; font-size: 12px; }
 .ds-kind-head .icon { color: var(--ink-3); }
 .ds-row { display: flex; align-items: center; border-radius: 6px; }
-.ds-row-main { display: grid; flex: 1; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
-.ds-row-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ds-row-value { max-width: 76px; overflow: hidden; color: var(--ink-3); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.ds-row-main { display: grid; flex: 1; grid-template-columns: 22px minmax(0, max-content) minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.ds-row-name { overflow-wrap: anywhere; line-height: 1.3; }
+.ds-row-value { justify-self: end; max-width: 100%; overflow: hidden; color: var(--ink-3); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .ds-row[data-on] { background: var(--accent-soft); }
 @media (hover: hover) and (pointer: fine) { .ds-row:not([data-on]):hover { background: var(--hover); } }
 .ds-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -476,14 +478,29 @@ a.primary { gap: 7px; text-decoration: none; }
 
 /* narrower windows: the panels give way before the stage does */
 @media (max-width: 1100px) { .app { grid-template-columns: 216px minmax(0, 1fr) 272px; } }
-@media (max-width: 860px) { .app { grid-template-columns: minmax(0, 1fr) 272px; } .side-left { display: none; } }
-@media (max-width: 600px) { .app { grid-template-columns: minmax(0, 1fr); } .side-right { display: none; } }
+/* Below 860px the screens panel, and below 600px the changes panel, leave the grid and slide in
+   over the stage from the buttons the dock shows at those widths. */
+.panel-toggle, .side-scrim { display: none; }
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr) 272px; }
+  .side-left { position: fixed; inset: 0 auto 0 0; z-index: 50; width: min(300px, 88vw); box-shadow: var(--shadow-2); transform: translateX(-102%); transition: transform 260ms var(--ease-drawer); visibility: hidden; }
+  .app[data-panel="left"] .side-left { transform: none; visibility: visible; }
+  .panel-toggle.for-left { display: inline-grid; }
+  .app[data-panel] .side-scrim { display: block; position: fixed; inset: 0; z-index: 45; border: 0; background: oklch(14.5% 0.008 326 / 0.24); animation: fade 160ms ease; }
+}
+@media (max-width: 600px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .side-right { position: fixed; inset: 0 0 0 auto; z-index: 50; width: min(320px, 92vw); box-shadow: var(--shadow-2); transform: translateX(102%); transition: transform 260ms var(--ease-drawer); visibility: hidden; }
+  .app[data-panel="right"] .side-right { transform: none; visibility: visible; }
+  .panel-toggle.for-right { display: inline-grid; }
+}
+@media (prefers-reduced-motion: reduce) { .side-left, .side-right { transition: none; } }
 
 /* the stage is narrower between two panels: bars wrap instead of running off the edge */
 .browser-bar { flex-wrap: wrap; height: auto; min-height: 48px; padding: 8px; row-gap: 6px; }
 .url { flex: 1 1 140px; }
 .bar-select select { max-width: 150px; }
-.ds-row-value { max-width: 38%; }
+
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 /* selection: its size underneath, and the screen it belongs to named in the accent */
@@ -623,3 +640,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   .peek, .sheet, .sheet-scrim, .note-copy-icon { animation: none; }
   .undo-toast { transform: none; }
 }
+
+.panel-toggle { position: relative; }
+.tool-count { position: absolute; top: 2px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--note); color: #fff; font-size: 9.5px; font-weight: 650; line-height: 15px; text-align: center; font-variant-numeric: tabular-nums; }
+.dock-panels { display: none; }
+@media (max-width: 860px) { .dock-panels { display: flex; } }
+
+/* what a change does is the point of the row: it wraps instead of trailing off */
+.notes .note-el { white-space: normal; overflow-wrap: anywhere; }

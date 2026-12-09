@@ -3,7 +3,6 @@
 import * as React from "react"
 import Link from "next/link"
 import {
-  RiArrowLeftLine,
   RiArrowRightLine,
   RiCheckLine,
   RiErrorWarningLine,
@@ -213,14 +212,6 @@ function ConnectStep() {
       </ol>
 
       <StepFooter>
-        <Button
-          variant="ghost"
-          nativeButton={false}
-          render={<Link href="/sign-in" />}
-        >
-          <RiArrowLeftLine data-icon="inline-start" />
-          Back
-        </Button>
         {fullName ? (
           <Button
             nativeButton={false}

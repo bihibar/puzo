@@ -8,3 +8,6 @@ example/wall
 
 # Vercel project link
 .vercel
+
+# UI review captures
+.ui-review/

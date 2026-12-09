@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/input-group"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
-import { StepHeader } from "@/components/onboarding/shell"
+import { StepHeader, useHideProgress } from "@/components/onboarding/shell"
 import { authClient } from "@/lib/auth-client"
 
 type Mode = "sign-in" | "sign-up"
@@ -129,6 +129,7 @@ function SignInForm() {
   }
 
   const signUp = mode === "sign-up"
+  useHideProgress(!signUp)
 
   return (
     <>
@@ -234,7 +235,7 @@ function SignInForm() {
         {signUp ? "Already have an account?" : "New to Puzo?"}{" "}
         <Button
           variant="link"
-          className="h-auto px-0 text-accent-foreground"
+          className="h-8 px-1 text-accent-foreground"
           onClick={() => {
             setMode(signUp ? "sign-in" : "sign-up")
             setErrors({})

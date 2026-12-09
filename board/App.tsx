@@ -41,6 +41,8 @@ export function App() {
   // the right panel: the selection's styles, or everything that will be sent
   const [tab, setTab] = useState<"design" | "changes">("design");
   const [focused, setFocused] = useState<string | null>(null);
+  // on narrow windows a side panel slides in over the stage instead of having its own column
+  const [panel, setPanel] = useState<"left" | "right" | null>(null);
   // the shortcuts sheet (at once from the keyboard, faded in from its button) and the undo toast
   const [help, setHelp] = useState<{ instant: boolean } | null>(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
@@ -277,7 +279,7 @@ export function App() {
       }
       else if (k === "b" && page === "app") setTool("browse");
       else if (k === "d") goPage(page === "design" ? "screens" : "design");
-      else if (e.key === "Escape") { setSelected(null); setComposing(null); }
+      else if (e.key === "Escape") { setPanel(null); setSelected(null); setComposing(null); }
     };
     addEventListener("keydown", onKey);
     // keys pressed inside a live frame arrive through the frame's window
@@ -315,6 +317,7 @@ export function App() {
   const appUrl = companion.status?.appUrl, repoName = companion.status?.repo?.fullName;
   const openScreen = (id: string, box?: { x: number; y: number; width: number; height: number }) => {
     setFocused(id);
+    setPanel(null);
     if (page !== "screens") goPage("screens");
     requestAnimationFrame(() => canvas.current?.focus(id, box));
   };
@@ -336,6 +339,13 @@ export function App() {
       onSelect={(el) => { setSelected({ screenId: selected.screenId, el }); setComposing(null); }}
       onReset={() => { const id = selectedTweak?.id; if (id) updateTweaks((p) => ({ ...p, elements: p.elements.filter((e) => e.id !== id) })); }} />
   );
+  // shown only at the widths where a panel has left the grid (see styles.css)
+  const panelButtons = (
+    <>
+      <button className="tool panel-toggle for-left" aria-pressed={panel === "left"} onClick={() => setPanel((p) => (p === "left" ? null : "left"))} aria-label="Screens and pages" title="Screens and pages"><Icon name="layers" size={17} /></button>
+      <button className="tool panel-toggle for-right" aria-pressed={panel === "right"} onClick={() => setPanel((p) => (p === "right" ? null : "right"))} aria-label={`Design and changes${count ? `, ${count} changes` : ""}`} title="Design and changes"><Icon name="notes" size={17} />{count > 0 && <span className="tool-count">{count}</span>}</button>
+    </>
+  );
   const toolButtons = tools.map((t) => (
     <button key={t.id} className="tool" aria-pressed={tool === t.id} onClick={() => setTool(t.id)} title={`${t.label} (${t.key})`} aria-label={t.label}>
       <Icon name={t.icon} size={18} className={t.id === "select" ? "flip" : ""} />
@@ -349,7 +359,8 @@ export function App() {
 
   return (
     <SwatchContext.Provider value={swatches}>
-    <div className="app" data-page={page}>
+    <div className="app" data-page={page} data-panel={panel ?? undefined}>
+      <button className="side-scrim" aria-label="Close panel" tabIndex={-1} onClick={() => setPanel(null)} />
       <aside className="side side-left" data-feedback-toolbar aria-label="Pages and screens">
         <header className="side-head">
           {embedded && appUrl
@@ -375,6 +386,7 @@ export function App() {
               selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
+              {panelButtons}
               {toolButtons}
               <span className="dock-rule" />
               <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
@@ -388,6 +400,7 @@ export function App() {
             <AppView wall={wall} projects={projects} screenId={appScreen} tool={tool} rev={rev} pins={pins} fit={appFit} selected={selected} slot={leftSlot} composer={composer}
               onNavigate={openApp} onFrame={onFrame} onPick={onPick} onScale={noop} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
+              {panelButtons}
               {toolButtons}
               <span className="dock-rule" />
               <button className="dock-zoom" onClick={() => setAppFit((f) => !f)} title={appFit ? "Show at actual size" : "Fit to the window"}>{appFit ? "Fit" : "Actual size"}</button>
@@ -398,6 +411,7 @@ export function App() {
         ) : (
           <>
             <DesignSystem projects={projects} tokens={tokens} tweaks={tweaks} onToken={setToken} onFrame={onFrame} rev={rev} left={leftSlot} right={rightSlot} />
+            <div className="dock dock-panels" data-feedback-toolbar role="toolbar" aria-label="Panels">{panelButtons}</div>
             <Toast msg={toast} onDone={() => setToast(null)} />
           </>
         )}

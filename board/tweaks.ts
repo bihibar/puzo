@@ -272,6 +272,25 @@ export function toHex(color: string): string | null {
   return `#${[r, gg, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/**
+ * A value the way a person reads it. Computed colours come back from the browser as lab(),
+ * oklab() or rgba(): those show as hex (with the opacity when it isn't full), a fully clear
+ * colour as "None", and var(--token) as the token's name. Anything else is left as it is.
+ */
+export function readable(value: string): string {
+  const v = value.trim();
+  const token = v.match(/^var\((--[\w-]+)\)$/);
+  if (token) return token[1].slice(2);
+  if (!/^(rgba?|hsla?|lab|lch|oklab|oklch|color)\(/i.test(v)) return v;
+  const c = document.createElement("canvas"); c.width = c.height = 1;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.clearRect(0, 0, 1, 1); g.fillStyle = v; g.fillRect(0, 0, 1, 1);
+  const [r, gg, b, a] = g.getImageData(0, 0, 1, 1).data;
+  if (a === 0) return "None";
+  const hex = `#${[r, gg, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+  return a < 255 ? `${hex} ${Math.round((a / 255) * 100)}%` : hex;
+}
+
 /** Arrow keys nudge the first number in a value, the way Figma's fields do. */
 export function nudge(value: string, dir: number, big: boolean): string {
   return value.replace(/-?\d*\.?\d+/, (n) => {

@@ -5,7 +5,7 @@ import { Popover } from "./Popover";
 import { TokenPicker } from "./TokenPicker";
 import { STATE_LABEL, type StateId } from "./states";
 import { variantsFor, type VariantEdit } from "./variants";
-import { labelOf, matchTokens, nudge, PROPS, readProp, type PropKind, type Token, type Tweaks } from "./tweaks";
+import { labelOf, matchTokens, nudge, PROPS, readProp, readable, type PropKind, type Token, type Tweaks } from "./tweaks";
 
 type Props = {
   el: Element; screenId: string; screenName: string; tokens: Token[]; tweaks: Tweaks; edited: Record<string, unknown>; rev: number;
@@ -150,11 +150,13 @@ export function Field({ kind, value, onCommit, label, preview, compact, scope }:
   /** resolve token swatches where the value will land */
   scope?: Element | null;
 }) {
-  const [draft, setDraft] = useState(value);
+  // colours are shown as hex, so "unchanged" means unchanged from what is shown
+  const shownValue = kind === "color" ? readable(value) : value;
+  const [draft, setDraft] = useState(shownValue);
   const focused = useRef(false);
-  useEffect(() => { if (!focused.current) setDraft(value); }, [value]);
-  const commit = (v: string) => { const t = v.trim(); if (t && t !== value) onCommit(t); };
-  const shown = kind === "color" ? (CSS.supports("color", draft) ? draft : preview ?? "transparent") : "";
+  useEffect(() => { if (!focused.current) setDraft(shownValue); }, [shownValue]);
+  const commit = (v: string) => { const t = v.trim(); if (t && t !== shownValue) onCommit(t); };
+  const shown = kind === "color" ? (CSS.supports("color", draft) ? draft : preview ?? value) : "";
   const box = useRef<HTMLSpanElement>(null);
   const [picking, setPicking] = useState(false);
   return (
@@ -175,7 +177,7 @@ export function Field({ kind, value, onCommit, label, preview, compact, scope }:
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") { commit(draft); e.currentTarget.blur(); }
-          else if (e.key === "Escape") { setDraft(value); e.currentTarget.blur(); }
+          else if (e.key === "Escape") { setDraft(shownValue); e.currentTarget.blur(); }
           else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && /\d/.test(draft) && kind !== "color") {
             e.preventDefault();
             const dir = e.key === "ArrowUp" ? 1 : -1;
