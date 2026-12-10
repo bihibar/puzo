@@ -39,12 +39,6 @@ async function settled(page, ms = 150) {
 }
 
 /**
- * Waits until the page has had no requests in flight for `quiet` ms, or `max` ms have passed.
- * Playwright's "networkidle" always waits 500ms and sits out its whole timeout on pages that
- * poll; this ends as soon as the page is actually quiet. Long-lived connections (websockets,
- * event streams, dev-server reloads) don't count, since they never finish.
- */
-/**
  * Waits until the page shows something (text, an image, an icon) and its entrance animations
  * have finished: a page still fetching its data, behind a top progress bar, or fading in is
  * otherwise photographed blank. Gives up after `max` ms. Returns true when the page showed
@@ -83,11 +77,44 @@ async function waitForContent(page, max = 10000) {
   return true;
 }
 
+// Requests that never change what's on screen: analytics, error reporting, session replay.
+const TRACKERS = /google-analytics|googletagmanager|analytics\.google|doubleclick|segment\.(io|com)|mixpanel|posthog|amplitude|hotjar|clarity\.ms|sentry|datadoghq|intercom|plausible|fullstory|logrocket|facebook\.(com|net)\/tr|vercel-insights|_vercel\/(insights|speed)/;
+
+/**
+ * Waits until the page has had no requests in flight for `quiet` ms, or `max` ms have passed.
+ * Playwright's "networkidle" always waits 500ms and sits out its whole timeout on pages that
+ * poll; this ends as soon as the page is actually quiet. Long-lived connections (websockets,
+ * event streams, dev-server reloads), polling and analytics don't count, since they never finish.
+ */
 function trackRequests(page) {
   let inflight = 0, last = Date.now();
-  const longLived = (r) => ["websocket", "eventsource"].includes(r.resourceType()) || /_next\/webpack-hmr|__vite_ping|\/hot-update|sockjs/.test(r.url());
-  page.on("request", (r) => { if (!longLived(r)) { inflight++; last = Date.now(); } });
-  const done = (r) => { if (!longLived(r)) { inflight = Math.max(0, inflight - 1); last = Date.now(); } };
+  // how often each address has been asked since the page loaded: the third fetch to the same
+  // one is polling (live data, a heartbeat), which would otherwise keep the page busy forever
+  let asked = new Map();
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) asked = new Map(); });
+  const ignored = new WeakSet();
+  const skip = (r) => {
+    if (["websocket", "eventsource", "ping"].includes(r.resourceType()) || /_next\/webpack-hmr|__vite_ping|\/hot-update|sockjs/.test(r.url()) || TRACKERS.test(r.url())) return true;
+    if (!["fetch", "xhr", "other"].includes(r.resourceType())) return false;
+    let key; try { const u = new URL(r.url()); key = u.origin + u.pathname; } catch { return false; }
+    const n = (asked.get(key) ?? 0) + 1;
+    asked.set(key, n);
+    return n > 2;
+  };
+  page.on("request", (r) => { pending.add(r.url()); if (skip(r)) { ignored.add(r); return; } inflight++; last = Date.now(); });
+  // what the page has already loaded, kept for its copy so nothing is downloaded twice; and what
+  // is still loading (a stuck file), which the copy shouldn't wait for
+  const pending = new Set();
+  page.__puzoAssets = new Map();
+  page.__puzoPending = pending;
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) { page.__puzoAssets = new Map(); } });
+  page.on("requestfinished", async (r) => {
+    pending.delete(r.url());
+    if (!["image", "font", "stylesheet", "media"].includes(r.resourceType())) return;
+    try { const res = await r.response(); if (res && res.ok()) { const body = await res.body(); if (body.length < 8e6) page.__puzoAssets.set(r.url(), { body, type: res.headers()["content-type"] || "" }); } } catch { /* gone */ }
+  });
+  page.on("requestfailed", (r) => pending.delete(r.url()));
+  const done = (r) => { if (ignored.has(r)) return; inflight = Math.max(0, inflight - 1); last = Date.now(); };
   page.on("requestfinished", done); page.on("requestfailed", done);
   return async function quiet({ quiet = 300, max = 4000 } = {}) {
     const start = Date.now();
@@ -131,16 +158,69 @@ export function createWall(dir, { name, projects } = {}) {
 
   // Many apps scroll inside a panel rather than the page, so a plain full-page shot cuts off.
   // This grows the viewport to fit the tallest scroll area for the shot, then puts it back.
+  // Growing the viewport also grows whatever is sized by it (a 100vh hero would fill the whole
+  // shot), so those are pinned at their real height first, except the panels that hold the
+  // scroll area being grown, which are meant to grow.
   async function expand(page, max = 8000) {
     return page.evaluate(() => {
-      let extra = 0;
+      let extra = 0, scroller = null;
       for (const e of document.querySelectorAll("*")) {
         const cs = getComputedStyle(e);
         if (!/(auto|scroll)/.test(cs.overflowY) || e.clientHeight < 200 || e.closest('[role="dialog"]')) continue;
-        extra = Math.max(extra, e.scrollHeight - e.clientHeight);
+        if (e.scrollHeight - e.clientHeight > extra) { extra = e.scrollHeight - e.clientHeight; scroller = e; }
       }
-      return window.innerHeight + Math.max(extra, document.documentElement.scrollHeight - window.innerHeight);
-    }).then((h) => Math.min(Math.max(h, 1), max));
+      const pageExtra = document.documentElement.scrollHeight - window.innerHeight;
+      const growing = new Set();
+      if (scroller && extra > pageExtra) for (let n = scroller; n; n = n.parentElement) growing.add(n);
+      // rules and inline styles that size something by the viewport's height
+      const VH = /\d(?:\.\d+)?(?:[sld]?vh|vmin|vmax)\b/;
+      const props = ["height", "min-height", "max-height"];
+      const pin = (el, prop) => {
+        if (growing.has(el) || el.dataset.puzoPinned?.includes(prop)) return;
+        el.style.setProperty(prop, getComputedStyle(el).getPropertyValue(prop), "important");
+        el.dataset.puzoPinned = `${el.dataset.puzoPinned || ""} ${prop}`;
+      };
+      const walk = (rules) => {
+        for (const r of rules) {
+          if (r.cssRules && !r.selectorText) { try { walk(r.cssRules); } catch { /* cross-origin */ } continue; }
+          if (!r.style || !r.selectorText) continue;
+          for (const prop of props) {
+            if (!VH.test(r.style.getPropertyValue(prop))) continue;
+            let els = [];
+            try { els = document.querySelectorAll(r.selectorText); } catch { continue; }
+            for (const el of els) pin(el, prop);
+          }
+        }
+      };
+      for (const sh of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) { try { walk(sh.cssRules); } catch { /* cross-origin */ } }
+      for (const el of document.querySelectorAll("[style]")) for (const prop of props) if (VH.test(el.style.getPropertyValue(prop))) pin(el, prop);
+      // and anything exactly as tall as the window (sized by a variable, or by script): pinning
+      // it at the height it already has changes nothing unless it was about to grow with the window
+      let checked = 0;
+      for (const el of document.body?.querySelectorAll("*") ?? []) {
+        if (++checked > 6000) break;
+        if (Math.abs(el.getBoundingClientRect().height - window.innerHeight) < 1.5 && !growing.has(el)) pin(el, "height");
+      }
+      const pinned = document.querySelectorAll("[data-puzo-pinned]").length;
+      // measured again: pinning may have changed how tall the page is
+      const after = document.documentElement.scrollHeight - window.innerHeight;
+      return { h: window.innerHeight + Math.max(growing.size ? extra : 0, after), pinned };
+    }).then(({ h }) => Math.min(Math.max(h, 1), max));
+  }
+
+  // After the viewport grows the page does more: lazy images load, reveal-on-scroll sections
+  // fade in. Waits for those (briefly) so they aren't caught half-way.
+  async function afterGrow(page) {
+    await settled(page, 0);
+    if (page.__puzoQuiet) await page.__puzoQuiet({ max: 2500 }).catch(() => {});
+    await page.evaluate(() => Promise.race([
+      Promise.all([
+        ...[...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => { i.onload = i.onerror = r; })),
+        ...document.getAnimations().filter((a) => { const t = a.effect?.getComputedTiming?.(); return a.playState === "running" && t && Number.isFinite(t.endTime) && t.endTime < 5000; }).map((a) => a.finished.catch(() => {})),
+      ]),
+      new Promise((r) => setTimeout(r, 2500)),
+    ])).catch(() => {});
+    await settled(page, 120);
   }
 
   // downscale in the page itself: no image library needed
@@ -181,7 +261,7 @@ export function createWall(dir, { name, projects } = {}) {
       let h = vp.height;
       if (o.fullPage !== false) {
         h = await expand(page);
-        if (h !== vp.height) { await page.setViewportSize({ width: vp.width, height: h }); await settled(page, o.settle); }
+        if (h !== vp.height) { await page.setViewportSize({ width: vp.width, height: h }); await afterGrow(page); }
       }
       // where this screen leads: its links to other pages of the same app, and where they sit,
       // so the board can draw the flow between screens
@@ -215,6 +295,8 @@ export function createWall(dir, { name, projects } = {}) {
         w: vp.width, h, dpr, snapshot: o.snapshot !== false, order: o.order ?? next(), at: Date.now(), links,
         ...(o.size ? { size: o.size, of: o.of } : {}),
         ...(o.empty ? { empty: true } : {}),
+        ...(o.movedTo ? { movedTo: o.movedTo } : {}),
+        ...(o.httpStatus ? { httpStatus: o.httpStatus } : {}),
       });
     },
     /**
@@ -235,7 +317,7 @@ export function createWall(dir, { name, projects } = {}) {
      * tab, open a dialog, fill a form). A screen that fails is tried once more, then left on the
      * plan with the error as its reason. Returns { captured, failed, skipped }.
      */
-    async captureAll(browser, list, { base = "", concurrency = 4, viewport = { width: 1440, height: 900 }, prepare, settle = 400, timeout = 30000, sizes } = {}) {
+    async captureAll(browser, list, { base = "", concurrency = 4, viewport = { width: 1440, height: 900 }, prepare, settle = 150, timeout = 30000, sizes } = {}) {
       const desk = list.map((o, i) => ({ ...o, id: o.id || idOf(o), order: i + 1 }));
       // phone sizes, when the wall asks for them (puzo.json "sizes"): each screen again at a phone's
       // width, as its own screen beside the desktop one
@@ -261,17 +343,26 @@ export function createWall(dir, { name, projects } = {}) {
       const result = { captured: [], failed: [], skipped: desk.filter((o) => o.skip).map((o) => `${o.project} › ${o.topic} › ${o.name}: ${o.skip}`) };
       const deskQueue = items.filter((o) => !o.skip && !o.size), phoneQueue = items.filter((o) => !o.skip && o.size);
       async function one(page, o) {
-        await page.goto(new URL(o.path || "/", base || "http://localhost").href, { waitUntil: "load", timeout });
+        const asked = new URL(o.path || "/", base || "http://localhost");
+        // the page's HTML is enough to start; one stuck image or slow third-party script would
+        // otherwise hold up the whole screen until it timed out
+        const res = await page.goto(asked.href, { waitUntil: "domcontentloaded", timeout });
+        await page.waitForLoadState("load", { timeout: 5000 }).catch(() => {});
+        // an error page, or a redirect (usually to sign-in), would otherwise pass for the screen
+        if (res && res.status() >= 400) o.httpStatus = res.status();
         // Most pages go quiet within a moment; some (polling) never do, so this gives up at 4s.
         await page.__puzoQuiet();
         if (o.setup) { await o.setup(page); await page.__puzoQuiet({ max: 3000 }); }
         await page.evaluate(() => document.fonts.ready);
         // still empty after waiting: captured anyway (so the frame exists), and said, so
         // whoever wrote the setup can fix it (a backend that isn't running, a slow API)
+        const landed = new URL(page.url());
+        const norm = (p) => p.replace(/\/+$/, "") || "/";
+        if (landed.origin === asked.origin && norm(landed.pathname) !== norm(asked.pathname) && !o.setup) o.movedTo = landed.pathname;
         const shown = await waitForContent(page);
         if (!shown) o.empty = true;
         await page.waitForTimeout(settle);
-        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order, size: o.size, of: o.of, empty: o.empty });
+        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order, size: o.size, of: o.of, empty: o.empty, movedTo: o.movedTo, httpStatus: o.httpStatus });
       }
       const this_ = this;
       async function worker(ctx = context, queue = deskQueue) {
@@ -290,7 +381,9 @@ export function createWall(dir, { name, projects } = {}) {
             console.log(`failed   ${where}: ${reason}`);
           } else {
             mark(o.id, "done"); result.captured.push(where);
-            console.log(o.empty ? `empty    ${where}: nothing showed on the page after 10s (still loading? is its API or backend running?)` : `captured ${where}`);
+            console.log(o.httpStatus ? `error    ${where}: the page answered ${o.httpStatus}, so this is its error page`
+              : o.movedTo ? `moved    ${where}: opened ${o.path || "/"} but it went to ${o.movedTo}${/log.?in|sign.?in|auth/i.test(o.movedTo) ? " (it needs sign-in)" : ""}`
+              : o.empty ? `empty    ${where}: nothing showed on the page after 10s (still loading? is its API or backend running?)` : `captured ${where}`);
           }
         }
         await page.close();

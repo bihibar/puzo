@@ -35,7 +35,10 @@ async function settle(page, html, live) {
         if (changed) count++;
       }
       // the pins are now the truth: stop the page's own animations restarting in the copy
-      return { html: "<!doctype html>\n" + document.documentElement.outerHTML, count };
+      // getHTML writes shadow roots back out as templates; outerHTML would drop them
+      const root = document.documentElement;
+      const body = typeof root.getHTML === "function" ? `<html${[...root.attributes].map((a) => ` ${a.name}="${a.value.replace(/"/g, "&quot;")}"`).join("")}>${root.getHTML({ serializableShadowRoots: true })}</html>` : root.outerHTML;
+      return { html: "<!doctype html>\n" + body, count };
     }, { live, LOOKS });
   } finally {
     await check.close();
@@ -44,7 +47,7 @@ async function settle(page, html, live) {
 
 export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
   fs.mkdirSync(assetsDir, { recursive: true });
-  const { html, urls, live } = await page.evaluate((LOOKS) => {
+  const { html, urls, live, shots } = await page.evaluate((LOOKS) => {
     const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u; } };
     const css = [];
     const inSheet = (text, base) => text.replace(/url\((['"]?)([^'")]+)\1\)/g, (m, q, u) => {
@@ -64,10 +67,37 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
       else if (el.tagName === "SELECT") { for (const o of el.options) o.selected ? o.setAttribute("selected", "") : o.removeAttribute("selected"); }
       else el.setAttribute("value", el.value);
     }
-    const canvases = [...document.querySelectorAll("canvas")].map((c) => { try { return c.toDataURL(); } catch { return null; } });
+    // a canvas becomes its picture; WebGL ones (maps, 3D) usually read back blank, so those, and
+    // embeds and videos (which the copy can't load), are photographed in place instead (below)
+    const blankOf = (c) => { const b = document.createElement("canvas"); b.width = c.width; b.height = c.height; return b.toDataURL(); };
+    const shots = [];
+    const canvases = [...document.querySelectorAll("canvas")].map((c, i) => {
+      let url = null;
+      try { url = c.toDataURL(); } catch { /* tainted */ }
+      if (!url || url === blankOf(c)) { shots.push({ sel: "canvas", i }); return `puzo-shot:${shots.length - 1}`; }
+      return url;
+    });
     const scrolls = [];
     document.querySelectorAll("*").forEach((el, i) => { if (el.scrollTop || el.scrollLeft) scrolls.push([i, el.scrollTop, el.scrollLeft]); });
     const doc = document.documentElement.cloneNode(true);
+    // a responsive image keeps the file the browser actually chose, not its small fallback
+    const liveImgs = document.querySelectorAll("img"), copyImgs = doc.querySelectorAll("img");
+    liveImgs.forEach((im, i) => { if (im.currentSrc && copyImgs[i] && copyImgs[i].tagName === "IMG") copyImgs[i].setAttribute("src", im.currentSrc); });
+    // embeds and videos: a picture of each, the same size, where it was
+    for (const sel of ["iframe", "video"]) {
+      const live = document.querySelectorAll(sel), copy = doc.querySelectorAll(sel);
+      live.forEach((el, i) => {
+        const r = el.getBoundingClientRect(), c = copy[i];
+        if (!c || r.width < 8 || r.height < 8 || shots.length > 30) return;
+        shots.push({ sel, i });
+        const img = document.createElement("img");
+        img.src = `puzo-shot:${shots.length - 1}`;
+        img.setAttribute("style", (c.getAttribute("style") || "") + `;width:${r.width}px;height:${r.height}px;display:${getComputedStyle(el).display === "inline" ? "inline-block" : getComputedStyle(el).display};object-fit:fill`);
+        if (c.className) img.className = c.className;
+        img.alt = "";
+        c.replaceWith(img);
+      });
+    }
     // how each element looks right now (what the screenshot shows), tagged by position so the
     // copy can be checked against it once it's rendered on its own
     const live = [];
@@ -75,7 +105,18 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
     for (let i = 0; i < liveEls.length && i < copyEls.length; i++) {
       const cs = getComputedStyle(liveEls[i]);
       copyEls[i].setAttribute("data-pz", String(i));
+      copyEls[i].removeAttribute("data-puzo-pinned");
       live.push(LOOKS.map((k) => cs.getPropertyValue(k)));
+      // web components: their shadow DOM, as a template the browser turns back into a shadow root
+      const root = liveEls[i].shadowRoot;
+      if (root && copyEls[i].tagName === liveEls[i].tagName) {
+        const t = document.createElement("template");
+        t.setAttribute("shadowrootmode", "open");
+        t.setAttribute("shadowrootserializable", "");
+        const adopted = (root.adoptedStyleSheets || []).map((sh) => { try { return [...sh.cssRules].map((r) => r.cssText).join("\n"); } catch { return ""; } }).join("\n");
+        t.innerHTML = (adopted ? `<style>${adopted}</style>` : "") + root.innerHTML;
+        copyEls[i].prepend(t);
+      }
     }
     doc.querySelectorAll("script, noscript, link[rel=stylesheet], link[rel=preload], link[rel=modulepreload], style, iframe, nextjs-portal").forEach((n) => n.remove());
     doc.querySelectorAll("canvas").forEach((c, i) => { if (canvases[i]) { const img = document.createElement("img"); img.src = canvases[i]; img.style.cssText = c.getAttribute("style") || ""; img.width = c.width; img.height = c.height; img.className = c.className; c.replaceWith(img); } });
@@ -92,18 +133,37 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
     const restore = document.createElement("script");
     restore.textContent = `addEventListener("load",()=>{const a=document.querySelectorAll("*");for(const[i,t,l]of ${JSON.stringify(scrolls)}){if(a[i]){a[i].scrollTop=t;a[i].scrollLeft=l}}})`;
     doc.querySelector("body").append(restore);
-    return { html: "<!doctype html>\n" + doc.outerHTML, urls: [...urls], live };
+    // getHTML keeps the shadow-root templates as real <template> elements
+    return { html: "<!doctype html>\n" + doc.outerHTML, urls: [...urls], live, shots };
   }, LOOKS);
   let out = html;
+  // the pictures of canvases, embeds and videos, saved with the other assets
+  for (let n = 0; n < shots.length; n++) {
+    const { sel, i } = shots[n];
+    let name = "";
+    try {
+      const el = (await page.evaluateHandle(([s, k]) => document.querySelectorAll(s)[k], [sel, i])).asElement();
+      const buf = el && await el.screenshot({ type: "png", timeout: 5000 });
+      if (buf) { name = crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16) + ".png"; fs.writeFileSync(path.join(assetsDir, name), buf); }
+    } catch { /* off screen or gone: left empty */ }
+    out = out.split(`puzo-shot:${n}`).join(name ? `${assetsUrl}/${name}` : "data:,");
+  }
   const map = JSON.parse(fs.existsSync(path.join(assetsDir, "map.json")) ? fs.readFileSync(path.join(assetsDir, "map.json"), "utf8") : "{}");
   // Download what isn't saved yet, eight at a time.
-  const todo = urls.filter((u) => /^https?:/.test(u) && !map[u]);
+  // a file still loading on the page (stuck) isn't waited for; one the page already loaded is
+  // taken from what it loaded, not downloaded again
+  const todo = urls.filter((u) => /^https?:/.test(u) && !map[u] && !page.__puzoPending?.has(u));
   async function fetchOne(u) {
     try {
-      const r = await page.request.get(u, { timeout: 20000 });
-      if (!r.ok()) return;
-      const buf = await r.body();
-      const ext = (path.extname(new URL(u).pathname).split("?")[0] || "").slice(0, 6) || ({ "image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "font/woff2": ".woff2" }[r.headers()["content-type"]?.split(";")[0]] || "");
+      let buf, type;
+      const had = page.__puzoAssets?.get(u);
+      if (had) { buf = had.body; type = had.type; }
+      else {
+        const r = await page.request.get(u, { timeout: 5000 });
+        if (!r.ok()) return;
+        buf = await r.body(); type = r.headers()["content-type"];
+      }
+      const ext = (path.extname(new URL(u).pathname).split("?")[0] || "").slice(0, 6) || ({ "image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "font/woff2": ".woff2" }[type?.split(";")[0]] || "");
       const name = crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16) + ext;
       fs.writeFileSync(path.join(assetsDir, name), buf);
       map[u] = name;

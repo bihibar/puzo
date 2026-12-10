@@ -21,6 +21,10 @@ export type Screen = {
   size?: "phone"; of?: string;
   /** nothing showed on the page when it was captured (still loading, or its backend was down) */
   empty?: boolean;
+  /** it was opened at its address but ended up somewhere else (usually sign-in) */
+  movedTo?: string;
+  /** the page answered with this error status */
+  httpStatus?: number;
   /** links on the screen to other pages of the app (pathname), and where they sit, in CSS px */
   links?: { to: string; x: number; y: number; w: number; h: number; text: string }[];
   reason?: string;
