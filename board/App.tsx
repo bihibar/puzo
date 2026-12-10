@@ -11,6 +11,7 @@ import { NotesPanel, type Resolved, type Suggestion } from "./NotesPanel";
 import { Shortcuts } from "./Shortcuts";
 import { Palette, type Command } from "./Palette";
 import { Popover } from "./Popover";
+import { MARK_RECTS } from "./logo-shapes";
 import { Toast, type ToastMsg } from "./Toast";
 import { ScreenList } from "./ScreenList";
 import { CopyButton } from "./CopyButton";
@@ -579,7 +580,7 @@ export function App() {
         <header className="side-head">
           {embedded && appUrl
             ? <a className="icon-button small" href={`${appUrl}/projects`} target="_top" aria-label="Back to projects" title="Back to projects"><Icon name="back" size={16} /></a>
-            : <span className="brand-mark"><Icon name="pin" size={14} /></span>}
+            : <svg className="brand-mark" viewBox="0 6.9 135 112.2" aria-hidden>{MARK_RECTS.map(([x, y, w, h]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} />)}</svg>}
           <strong className="side-title" title={repoName ?? wall.name}>{wall.name}</strong>
           {repoName && <a className="icon-button small" href={`https://github.com/${repoName}`} target="_blank" rel="noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><Icon name="external" size={15} /></a>}
         </header>

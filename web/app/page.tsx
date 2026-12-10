@@ -9,10 +9,10 @@ import { Button } from "@/components/ui/button"
 import { pageMetadata } from "@/lib/metadata"
 
 export const metadata = pageMetadata({
-  title: "Puzo: every screen of your app on one canvas",
+  title: "Puzo: leave a comment, get a pull request",
   absoluteTitle: true,
   description:
-    "Puzo maps every screen of your app onto one canvas. Comment on what should change, and your own Claude Code makes the changes and opens a pull request.",
+    "Puzo lays out every screen of your app on one canvas. Point at what's off, and your own Claude Code fixes it and opens a pull request.",
   path: "/",
 })
 
@@ -26,15 +26,14 @@ export default function LandingPage() {
 
       <div className="mx-auto grid w-full max-w-7xl flex-1 items-center gap-12 px-6 pt-14 pb-12 sm:pl-14 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-20 lg:px-12 lg:pt-12">
         <div className="flex flex-col gap-7">
-          <Logo className="text-[15px]" />
+          <Logo className="h-7 self-start" />
           <div className="flex flex-col gap-3">
             <h1 className="max-w-[34rem] text-[28px]/[1.15] font-medium tracking-[-0.025em] text-balance sm:text-[32px]/[1.12]">
-              Every screen of your app, on one canvas
+              Leave a comment, get a pull request
             </h1>
             <p className="max-w-[34rem] text-[15px]/[1.55] text-balance text-muted-foreground">
-              Run Puzo in your repo and it maps every screen. Comment on what
-              should change, and your own Claude Code makes the changes and
-              opens a pull request.
+              Puzo lays out every screen of your app. Point at what&apos;s off,
+              and Claude Code fixes it.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

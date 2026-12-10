@@ -1,7 +1,9 @@
 import { ImageResponse } from "next/og"
 
+import { MARK_RECTS, WORDMARK_PATH } from "@/components/brand/logo-shapes"
+
 // The one piece of metadata every page shares.
-export const alt = "Puzo: every screen of your app on one canvas"
+export const alt = "Puzo: leave a comment, get a pull request"
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"
 
@@ -25,30 +27,28 @@ export default function OpenGraphImage() {
         color: ink,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-        <div
-          style={{
-            width: 64,
-            height: 64,
-            borderRadius: 20,
-            background: rose,
-          }}
-        />
-        <div style={{ fontSize: 40, fontWeight: 600 }}>Puzo</div>
-      </div>
+      <svg width="220" height="67" viewBox="0 6.9 367.5 112.2">
+        {MARK_RECTS.map(([x, y, w, h]) => (
+          <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} fill={rose} />
+        ))}
+        <path d={WORDMARK_PATH} fill={ink} />
+      </svg>
       <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
         <div
           style={{
+            display: "flex",
+            flexDirection: "column",
             fontSize: 84,
             fontWeight: 600,
             letterSpacing: "-0.03em",
             lineHeight: 1.05,
           }}
         >
-          Every screen of your app on one canvas.
+          <div>Leave a comment,</div>
+          <div>get a pull request.</div>
         </div>
         <div style={{ fontSize: 36, color: muted }}>
-          Free. Runs on your own Claude.
+          Every screen of your app, fixed by your own Claude.
         </div>
       </div>
     </div>,

@@ -891,3 +891,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .share-intro { margin: 2px 8px 6px; color: var(--ink-2); font-size: 11.5px; line-height: 1.45; }
 a.size-option { text-decoration: none; }
 a.size-option[aria-disabled] { opacity: 0.45; pointer-events: none; }
+.brand-mark { width: 22px; height: auto; border-radius: 0; background: none; fill: var(--accent); }
