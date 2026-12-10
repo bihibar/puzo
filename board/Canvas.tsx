@@ -54,6 +54,8 @@ type Props = {
   afterView?: { base: string; ids: Set<string> } | null;
   /** screens whose page or layout code changed since they were captured */
   stale?: Set<string>;
+  /** a small map of the whole canvas in the corner, with the part in view */
+  minimap?: boolean;
   /** draw the flow: an arrow from each link on a screen to the screen it opens */
   flows?: boolean;
   /** extra arrows, from a screen to a new page that should be linked from it */
@@ -61,7 +63,7 @@ type Props = {
   ref?: Ref<CanvasHandle>;
 };
 
-export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, stale, flows = false, extraLinks = [], ref }: Props) {
+export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, stale, minimap = false, flows = false, extraLinks = [], ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const ruleX = useRef<HTMLCanvasElement>(null), ruleY = useRef<HTMLCanvasElement>(null);
@@ -171,12 +173,22 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
     clearTimeout(peekTimer.current); setPeek(null);
     if (w) { w.style.transform = `translate3d(${v.x}px, ${v.y}px, 0) scale(${v.z})`; w.style.setProperty("--z", String(v.z)); w.dataset.zoom = v.z < 0.06 ? "far" : v.z < 0.3 ? "mid" : "near"; w.toggleAttribute("data-names", v.z >= 0.14); }
     if (toolRef.current === "ruler") drawRulers();
+    miniView.current?.();
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(() => computeTiers(false));
     clearTimeout(liveTimer.current);
     liveTimer.current = window.setTimeout(() => computeTiers(true), 160);
   }, [computeTiers, drawRulers]);
   useEffect(() => { if (tool === "ruler") drawRulers(); }, [tool, selected, rev, drawRulers]);
+
+  // the minimap's view box follows the view without a render; it sets this when it mounts
+  const miniView = useRef<(() => void) | null>(null);
+  const panTo = useCallback((wx: number, wy: number) => {
+    const el = host.current!, v = view.current;
+    moved.current = true;
+    v.x = el.clientWidth / 2 - wx * v.z; v.y = el.clientHeight / 2 - wy * v.z;
+    apply();
+  }, [apply]);
 
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
     const v = view.current, z = clamp(v.z * factor, MIN_Z, MAX_Z);
@@ -323,6 +335,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
   return (
     <div ref={host} className="canvas" data-feedback-toolbar data-tool={tool} data-panning={panning || undefined}
       onPointerDown={(e) => { if (!(e.target as HTMLElement).closest(".frame, .pin, .composer, .ruler-ui")) onPick("", null); }}>
+      {minimap && lay.frames.length > 0 && <Minimap lay={lay} view={view} host={host} hook={miniView} onPan={panTo} />}
       <div ref={world} className="world" style={{ width: lay.w, height: lay.h }}>
         {lay.labels.map((l) => (
           <div key={`${l.kind}:${l.x}:${l.y}`} className={`label label-${l.kind}`} style={{ left: l.x, top: l.y, width: l.w }}>
@@ -548,5 +561,50 @@ function Flows({ lay, extra }: { lay: Layout; extra: { from: string; to: string 
         </g>
       ))}
     </svg>
+  );
+}
+
+/**
+ * The whole canvas in the corner: a block per screen and a box for what's in view. Click or drag
+ * on it to move the view there. The box is moved directly on each pan or zoom, not by rendering.
+ */
+function Minimap({ lay, view, host, hook, onPan }: {
+  lay: Layout; view: { current: { x: number; y: number; z: number } }; host: { current: HTMLDivElement | null };
+  hook: { current: (() => void) | null }; onPan: (wx: number, wy: number) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  // a fixed box; the canvas is fitted inside it and centred, however tall or wide it is
+  const w = 168, h = 120, pad = 200;
+  const ww = lay.w + pad * 2, wh = lay.h + pad * 2;
+  const s = Math.min(w / ww, h / wh);
+  const ox = -pad - (w / s - ww) / 2, oy = -pad - (h / s - wh) / 2;
+  useEffect(() => {
+    hook.current = () => {
+      const el = host.current, b = box.current;
+      if (!el || !b) return;
+      const v = view.current;
+      const x = (-v.x / v.z - ox) * s, y = (-v.y / v.z - oy) * s;
+      const bw = (el.clientWidth / v.z) * s, bh = (el.clientHeight / v.z) * s;
+      // kept inside the map so it never disappears when the view is far off
+      const cx = Math.max(-bw + 6, Math.min(w - 6, x)), cy = Math.max(-bh + 6, Math.min(h - 6, y));
+      b.style.transform = `translate(${cx}px, ${cy}px)`; b.style.width = `${bw}px`; b.style.height = `${bh}px`;
+    };
+    hook.current();
+    return () => { hook.current = null; };
+  }, [hook, host, view, s, w, h, ox, oy]);
+  const at = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    onPan((e.clientX - r.left) / s + ox, (e.clientY - r.top) / s + oy);
+  };
+  return (
+    <div className="minimap" style={{ width: w, height: h }} aria-hidden
+      onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); at(e); }}
+      onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e); }}>
+      {lay.frames.map((f) => (
+        <span key={f.s.id} className="minimap-frame" data-proposed={f.s.status === "proposed" || undefined}
+          style={{ left: (f.x - ox) * s, top: (f.y - oy) * s, width: Math.max(1.5, f.w * s), height: Math.max(1.5, f.h * s) }} />
+      ))}
+      <div ref={box} className="minimap-view" />
+    </div>
   );
 }

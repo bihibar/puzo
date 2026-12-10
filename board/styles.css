@@ -861,3 +861,17 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .palette-hint { flex: 1; overflow: hidden; color: var(--ink-3); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .palette-item kbd { margin-left: auto; }
 .palette-empty { padding: 14px 10px; color: var(--ink-3); font-size: 13px; }
+
+/* the minimap */
+.minimap { position: absolute; right: 12px; bottom: 12px; z-index: 30; overflow: hidden; border-radius: 10px; background: color-mix(in oklch, var(--surface) 92%, transparent); box-shadow: 0 0 0 1px var(--line), 0 8px 24px -12px oklch(14.5% 0.008 326 / 0.3); cursor: pointer; touch-action: none; }
+.minimap-frame { position: absolute; border-radius: 1px; background: var(--line-strong); }
+.minimap-frame[data-proposed] { background: color-mix(in oklch, var(--accent) 35%, transparent); }
+.minimap-view { position: absolute; left: 0; top: 0; border: 1.5px solid var(--accent); border-radius: 3px; background: color-mix(in oklch, var(--accent) 8%, transparent); pointer-events: none; }
+
+/* the update notice: text wraps rather than being cut off, and the button stays compact */
+.update-notice { align-items: flex-start; padding: 8px 10px 8px 12px; }
+.update-dot { margin-top: 5px; }
+.update-text { font-size: 11.5px; line-height: 1.4; }
+.update-text span { display: -webkit-box; overflow: hidden; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.update-button { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
+.minimap { top: 12px; bottom: auto; }

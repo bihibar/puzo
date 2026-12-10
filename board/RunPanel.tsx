@@ -208,10 +208,10 @@ export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onD
  */
 export function UpdateNotice({ updates, busy, onUpdate }: { updates: NonNullable<Status["updates"]>; busy: boolean; onUpdate: () => void }) {
   const pages = updates.newCount;
-  const title = pages ? plural(pages, "new page") : "Screens may be out of date";
+  const title = pages ? plural(pages, "new page") : "Canvas may be out of date";
   const detail = pages
     ? "In the code: " + updates.newPages.slice(0, 3).map((p) => p.path).join(", ") + (pages > 3 ? ` and ${pages - 3} more` : "")
-    : `${plural(updates.changedFiles, "file")} changed since the canvas was made`;
+    : `${plural(updates.changedFiles, "file")} changed since it was mapped`;
   return (
     <section className="update-notice" aria-label="Canvas updates">
       <span className="update-dot" aria-hidden />
@@ -219,7 +219,7 @@ export function UpdateNotice({ updates, busy, onUpdate }: { updates: NonNullable
         <strong>{title}</strong>
         <span title={updates.newPages.map((p) => p.path).join("\n") || undefined}>{detail}</span>
       </div>
-      <button className="secondary" onClick={onUpdate} disabled={busy}>Update canvas</button>
+      <button className="secondary update-button" onClick={onUpdate} disabled={busy} title="Update canvas">Update</button>
     </section>
   );
 }

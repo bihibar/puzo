@@ -83,6 +83,9 @@ export function App() {
   }, []);
   // the flow between screens, drawn as arrows (F)
   const [flows, setFlows] = useState(() => localStorage.getItem("puzo.flows") === "1");
+  // the minimap in the corner (M)
+  const [minimap, setMinimap] = useState(() => localStorage.getItem("puzo.minimap") === "1");
+  useEffect(() => { localStorage.setItem("puzo.minimap", minimap ? "1" : "0"); }, [minimap]);
   useEffect(() => { localStorage.setItem("puzo.flows", flows ? "1" : "0"); }, [flows]);
   const [editingPage, setEditingPage] = useState<{ page: NewPage; fresh: boolean } | null>(null);
   useEffect(() => { fetch("/api/pages").then((r) => (r.ok ? r.json() : [])).then((l) => setNewPages(Array.isArray(l) ? l : [])).catch(() => {}); }, []);
@@ -407,6 +410,7 @@ export function App() {
       else if (k === "r" && page === "screens") setTool("ruler");
       else if (k === "p" && page === "screens") addPage();
       else if (k === "f" && page === "screens") setFlows((v) => !v);
+      else if (k === "m" && page === "screens") setMinimap((v) => !v);
       // walk the tree the way Figma does: Enter goes in, Shift+Enter goes out, Tab goes to the next sibling
       else if (selected?.el.isConnected && (e.key === "Enter" || e.key === "Tab")) {
         const el = selected.el;
@@ -486,6 +490,7 @@ export function App() {
     if (page === "screens") {
       act("page", "Add a new page", addPage, "P");
       act("flows", flows ? "Hide flows between screens" : "Show flows between screens", () => setFlows((v) => !v), "F");
+      act("minimap", minimap ? "Hide the minimap" : "Show the minimap", () => setMinimap((v) => !v), "M");
       act("fit", "Fit everything", () => canvas.current?.fit(), "0");
     }
     act("changes", tab === "changes" ? "Show design" : "Show changes", () => setTab((t) => (t === "changes" ? "design" : "changes")), "N");
@@ -575,7 +580,7 @@ export function App() {
             <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={tokenCount > 0} rev={rev}
               selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
               onPageNote={notePage} onProposed={editPage} afterView={afterView} stale={staleSet}
-              flows={flows} extraLinks={pendingPages.filter((p) => p.from).map((p) => ({ from: p.from!, to: p.id }))}
+              flows={flows} minimap={minimap} extraLinks={pendingPages.filter((p) => p.from).map((p) => ({ from: p.from!, to: p.id }))}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
               {panelButtons}
