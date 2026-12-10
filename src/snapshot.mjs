@@ -3,9 +3,48 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+// What makes an element show or hide, or sit somewhere else. A page's own scripts and
+// animations often set these (a fade-in that framer-motion runs, a delayed CSS animation,
+// something made visible by script), and the copy runs none of them.
+const LOOKS = ["opacity", "visibility", "display", "transform", "translate", "scale", "rotate", "filter", "clip-path"];
+
+/**
+ * Renders the copy on its own, as the board will, and wherever an element comes out looking
+ * different from the live page (hidden, faded, moved), pins the live value on it. So the copy
+ * shows what the screenshot shows. Returns the fixed HTML and how many elements needed it.
+ */
+async function settle(page, html, live) {
+  const vp = page.viewportSize();
+  const check = await page.context().newPage();
+  try {
+    await check.setViewportSize(vp);
+    // the copy's images and fonts are served by Puzo, not here: they don't change what is hidden
+    await check.route("**/*", (r) => r.abort());
+    await check.setContent(html, { waitUntil: "domcontentloaded", timeout: 10000 });
+    return await check.evaluate(({ live, LOOKS }) => {
+      let count = 0;
+      for (const el of document.querySelectorAll("[data-pz]")) {
+        const want = live[Number(el.getAttribute("data-pz"))];
+        el.removeAttribute("data-pz");
+        if (!want) continue;
+        const cs = getComputedStyle(el);
+        let changed = false;
+        LOOKS.forEach((k, i) => {
+          if (cs.getPropertyValue(k) !== want[i]) { el.style.setProperty(k, want[i], "important"); changed = true; }
+        });
+        if (changed) count++;
+      }
+      // the pins are now the truth: stop the page's own animations restarting in the copy
+      return { html: "<!doctype html>\n" + document.documentElement.outerHTML, count };
+    }, { live, LOOKS });
+  } finally {
+    await check.close();
+  }
+}
+
 export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
   fs.mkdirSync(assetsDir, { recursive: true });
-  const { html, urls } = await page.evaluate(() => {
+  const { html, urls, live } = await page.evaluate((LOOKS) => {
     const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u; } };
     const css = [];
     const inSheet = (text, base) => text.replace(/url\((['"]?)([^'")]+)\1\)/g, (m, q, u) => {
@@ -29,6 +68,15 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
     const scrolls = [];
     document.querySelectorAll("*").forEach((el, i) => { if (el.scrollTop || el.scrollLeft) scrolls.push([i, el.scrollTop, el.scrollLeft]); });
     const doc = document.documentElement.cloneNode(true);
+    // how each element looks right now (what the screenshot shows), tagged by position so the
+    // copy can be checked against it once it's rendered on its own
+    const live = [];
+    const liveEls = document.documentElement.querySelectorAll("*"), copyEls = doc.querySelectorAll("*");
+    for (let i = 0; i < liveEls.length && i < copyEls.length; i++) {
+      const cs = getComputedStyle(liveEls[i]);
+      copyEls[i].setAttribute("data-pz", String(i));
+      live.push(LOOKS.map((k) => cs.getPropertyValue(k)));
+    }
     doc.querySelectorAll("script, noscript, link[rel=stylesheet], link[rel=preload], link[rel=modulepreload], style, iframe, nextjs-portal").forEach((n) => n.remove());
     doc.querySelectorAll("canvas").forEach((c, i) => { if (canvases[i]) { const img = document.createElement("img"); img.src = canvases[i]; img.style.cssText = c.getAttribute("style") || ""; img.width = c.width; img.height = c.height; img.className = c.className; c.replaceWith(img); } });
     const urls = new Set();
@@ -44,8 +92,8 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
     const restore = document.createElement("script");
     restore.textContent = `addEventListener("load",()=>{const a=document.querySelectorAll("*");for(const[i,t,l]of ${JSON.stringify(scrolls)}){if(a[i]){a[i].scrollTop=t;a[i].scrollLeft=l}}})`;
     doc.querySelector("body").append(restore);
-    return { html: "<!doctype html>\n" + doc.outerHTML, urls: [...urls] };
-  });
+    return { html: "<!doctype html>\n" + doc.outerHTML, urls: [...urls], live };
+  }, LOOKS);
   let out = html;
   const map = JSON.parse(fs.existsSync(path.join(assetsDir, "map.json")) ? fs.readFileSync(path.join(assetsDir, "map.json"), "utf8") : "{}");
   // Download what isn't saved yet, eight at a time.
@@ -70,6 +118,9 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
     const amp = u.replace(/&/g, "&amp;"); if (amp !== u) out = out.split(amp).join(`${assetsUrl}/${name}`);
   }
   fs.writeFileSync(path.join(assetsDir, "map.json"), JSON.stringify(map));
+  const fixed = await settle(page, out, live).catch(() => null);
+  if (fixed) out = fixed.html;
+  else out = out.replace(/ data-pz="\d+"/g, "");
   fs.writeFileSync(file, out);
-  return { bytes: out.length, assets: urls.length };
+  return { bytes: out.length, assets: urls.length, fixed: fixed?.count ?? 0 };
 }
