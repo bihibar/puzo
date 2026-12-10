@@ -133,6 +133,15 @@ export function serve(dir, port, opts = {}) {
         return send(res, 200, { ok: true });
       }
       if (p === "/api/notes" && req.method === "GET") return send(res, 200, readJSON(notesFile, {}));
+      // pages that don't exist yet: proposed on the board, built by an agent
+      const pagesFile = path.join(dir, "pages.json");
+      if (p === "/api/pages" && req.method === "GET") return send(res, 200, readJSON(pagesFile, []));
+      if (p === "/api/pages" && req.method === "PUT") {
+        const list = JSON.parse((await body(req)).toString() || "[]");
+        if (!Array.isArray(list)) return send(res, 400, { error: "Expected a list of pages." });
+        fs.writeFileSync(pagesFile, JSON.stringify(list, null, 1));
+        return send(res, 200, { ok: true });
+      }
       const m = p.match(/^\/api\/notes\/([\w-]+)$/);
       if (m && req.method === "PUT") {
         const all = readJSON(notesFile, {});

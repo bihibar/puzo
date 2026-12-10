@@ -3,14 +3,16 @@ import { HowItWorks } from "./HowItWorks";
 import { Icon } from "./icons";
 import type { ScreenEntries } from "./prompt";
 import { readable, type Tweaks } from "./tweaks";
-import type { Note, Screen } from "./types";
+import type { NewPage, Note, Screen } from "./types";
 
 export type Resolved = { s: Screen; n: Note };
 
 /** Everything that will go into the prompt: token changes first, then each screen's notes and style
  *  changes. A resolved note is done: it leaves the prompt and waits under Resolved. */
-export function NotesPanel({ list, resolved, tweaks, visible, onCopyScreen, onOpen, onDeleteNote, onResolve, onDeleteTweak, onResetToken, onTokens }: {
+export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPage, onDeletePage, onCopyScreen, onOpen, onDeleteNote, onResolve, onDeleteTweak, onResetToken, onTokens }: {
   list: ScreenEntries[]; resolved: Resolved[]; tweaks: Tweaks;
+  /** pages to build, added on the canvas */
+  newPages: NewPage[]; onOpenPage: (id: string) => void; onDeletePage: (id: string) => void;
   /** the Changes tab is the one showing, so the demo in the empty state may play */
   visible: boolean;
   onCopyScreen: (screenId: string) => Promise<string>;
@@ -20,7 +22,7 @@ export function NotesPanel({ list, resolved, tweaks, visible, onCopyScreen, onOp
   onResetToken: (name: string) => void; onTokens: () => void;
 }) {
   const tokenEdits = Object.entries(tweaks.tokens);
-  const total = list.reduce((n, e) => n + e.items.length, 0) + tokenEdits.length;
+  const total = list.reduce((n, e) => n + e.items.length, 0) + tokenEdits.length + newPages.length;
   const [tab, setTab] = useState<"open" | "resolved">("open");
   const showDone = tab === "resolved" && resolved.length > 0;
 
@@ -75,6 +77,31 @@ export function NotesPanel({ list, resolved, tweaks, visible, onCopyScreen, onOp
               </ol>
             </li>
           )}
+          {newPages.length > 0 && (
+            <li className="note-group">
+              <div className="note-screen-row">
+                <span className="note-screen">
+                  <span className="note-screen-icon"><Icon name="plus" size={18} /></span>
+                  <span><span className="note-screen-name">New pages</span><span className="note-screen-path">To build</span></span>
+                </span>
+              </div>
+              <ol className="notes">
+                {newPages.map((p, k) => (
+                  <li key={p.id} className="note">
+                    <button className="note-hit" onClick={() => onOpenPage(p.id)} aria-label={`Show the new page ${p.name}`} />
+                    <span className="note-num">P.{k + 1}</span>
+                    <span className="note-body">
+                      <span className="note-text">{p.name}</span>
+                      <span className="note-el">{[p.path, `${p.project} › ${p.topic}`].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="note-actions">
+                      <button className="icon-button small" onClick={() => onDeletePage(p.id)} aria-label={`Delete the new page ${p.name}`} title="Delete"><Icon name="bin" size={15} /></button>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </li>
+          )}
           {list.map(({ s, i, items }) => (
             <li key={s.id} className="note-group">
               <div className="note-screen-row">
@@ -94,7 +121,7 @@ export function NotesPanel({ list, resolved, tweaks, visible, onCopyScreen, onOp
                     <span className="note-num">{e.num}</span>
                     <span className="note-body">
                       <span className="note-text">{e.n.comment || "(no comment)"}</span>
-                      {e.n.element && <span className="note-el">{e.n.element}</span>}
+                      <span className="note-el">{e.n.scope === "page" ? "Whole page" : e.n.scope === "section" ? `New section ${e.n.place ?? "after"} ${e.n.element}` : e.n.element}</span>
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onResolve(s.id, e.n.id, true)} aria-label={`Resolve ${e.num}`} title="Resolve: it's done, leave it out of the prompt"><Icon name="checkCircle" size={16} /></button>

@@ -6,7 +6,7 @@ import { matches } from "./search";
 
 export type { Box };
 /** A numbered marker on a screen: a note, or a style change. `text` and `detail` show when it is hovered. */
-export type Pin = { id: string; screenId: string; box: Box; label: string; kind: "note" | "tweak"; text: string; detail?: string };
+export type Pin = { id: string; screenId: string; box: Box; label: string; kind: "note" | "tweak"; text: string; detail?: string; scope?: "element" | "page" | "section"; place?: "before" | "after" };
 export type Tool = "comment" | "select" | "ruler" | "hand" | "browse";
 export type CanvasHandle = {
   fit: () => void; focus: (screenId: string, box?: Box) => void;
@@ -44,10 +44,14 @@ type Props = {
   onApp?: (screenId: string) => void;
   /** a padding or gap changed from the ruler */
   onSpacing: (el: Element, prop: string, value: string) => void;
+  /** with the comment tool, a screen's name starts a note about the whole page */
+  onPageNote?: (screenId: string) => void;
+  /** a new page (one that doesn't exist yet) was clicked: edit it */
+  onProposed?: (id: string) => void;
   ref?: Ref<CanvasHandle>;
 };
 
-export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, ref }: Props) {
+export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const ruleX = useRef<HTMLCanvasElement>(null), ruleY = useRef<HTMLCanvasElement>(null);
@@ -318,13 +322,20 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
         ))}
         {lay.frames.map((f, i) => (
           <FrameView key={f.s.id} f={f} idx={i + 1} n={perFrame.get(f.s.id) ?? 0} tier={tiers[f.s.id] ?? "none"} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
-            onLive={bindFrame} onDoc={onFrame} onOpen={() => focus(f.s.id)} onClick={(e) => onFrameClick(f, e)} onApp={onApp ? () => onApp(f.s.id) : undefined} />
+            onLive={bindFrame} onDoc={onFrame} onClick={(e) => onFrameClick(f, e)} onApp={onApp ? () => onApp(f.s.id) : undefined}
+            onOpen={() => (f.s.status === "proposed" ? onProposed?.(f.s.id) : f.s.status ? focus(f.s.id) : tool === "comment" && onPageNote ? onPageNote(f.s.id) : focus(f.s.id))} />
         ))}
         {tool === "ruler" && selected && selFrame && (
           <Spacing ox={selFrame.x} oy={selFrame.y} el={selected.el} hover={hover?.screenId === selected.screenId ? hover.el : null} rev={rev} onProp={onSpacing} />
         )}
         <Outline lay={lay} target={hover} kind="hover" rev={rev} />
         <Outline lay={lay} target={selected} kind="selected" rev={rev} />
+        {pins.filter((p) => p.scope === "section").map((p) => {
+          const f = lay.byId.get(p.screenId);
+          if (!f) return null;
+          const top = f.y + p.box.y + (p.place === "before" ? 0 : p.box.height);
+          return <div key={`bar-${p.id}`} className="section-bar" data-place={p.place ?? "after"} style={{ left: f.x + p.box.x, top, width: p.box.width }}><span>New section</span></div>;
+        })}
         {pins.map((p) => {
           const f = lay.byId.get(p.screenId);
           if (!f) return null;
@@ -402,7 +413,7 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLiv
   if (f.s.status) return <Placeholder f={f} idx={idx} onOpen={onOpen} />;
   return (
     <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} data-fresh={fresh || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
-      <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom · double-click to open in the app">
+      <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom (with the comment tool: comment on the whole page) · double-click to open in the app">
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{n > 0 && <span className="frame-n">{n} open</span>}
       </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
@@ -421,6 +432,20 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLiv
  * being captured, and the reason when it couldn't be captured.
  */
 function Placeholder({ f, idx, onOpen }: { f: Frame; idx: number; onOpen: () => void }) {
+  if (f.s.status === "proposed") return (
+    <div className="frame frame-placeholder frame-proposed" data-frame={f.s.id} data-status="proposed" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
+      aria-label={`New page: ${f.s.name}`}>
+      <span className="frame-name" aria-hidden><span className="frame-idx">New</span><span>{f.s.name}</span></span>
+      <div className="frame-body" onClick={onOpen} role="button" tabIndex={-1}>
+        <div className="ph-proposed">
+          <span className="ph-tag">New page</span>
+          <strong>{f.s.name}</strong>
+          {f.s.url && <code>{f.s.url}</code>}
+          {f.s.caption ? <p>{f.s.caption}</p> : <p className="ph-empty">Describe what's on it</p>}
+        </div>
+      </div>
+    </div>
+  );
   const waiting = f.s.status === "planned" || f.s.status === "capturing";
   return (
     <div className="frame frame-placeholder" data-frame={f.s.id} data-status={f.s.status} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}

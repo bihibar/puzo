@@ -14,8 +14,9 @@ export type Screen = {
   order: number;
   /** When it was captured (ms since epoch). Missing on walls made before this was recorded. */
   at?: number;
-  /** Only on a screen that is on the plan but not captured (yet): see Wall.planned. */
-  status?: "planned" | "capturing" | "failed" | "skipped";
+  /** Only on a screen that is on the plan but not captured (yet): see Wall.planned. "proposed" is a
+   *  new page someone added on the board, which doesn't exist in the app yet (see NewPage). */
+  status?: "planned" | "capturing" | "failed" | "skipped" | "proposed";
   reason?: string;
 };
 
@@ -41,10 +42,25 @@ export type Note = {
   screenBox?: Box; boundingBox?: Box;
   selectedText?: string; nearbyText?: string; cssClasses?: string; accessibility?: string;
   // filled in by older walls, whose notes were taken on the live app
-  frame?: { boundingBox: Box }; reactComponents?: string; sourceFile?: string;  /** A resolved note is done: it leaves the prompt and waits under Resolved, where it can be reopened. */
+  frame?: { boundingBox: Box }; reactComponents?: string; sourceFile?: string;
+  /** What the note is about: one element (the default), the whole screen, or a new section to
+   *  add next to the element, `place`d before or after it. */
+  scope?: "element" | "page" | "section";
+  place?: "before" | "after";  /** A resolved note is done: it leaves the prompt and waits under Resolved, where it can be reopened. */
   status?: "pending" | "resolved"; resolvedAt?: string; resolvedBy?: "human" | "agent";
 };
 export type Notes = Record<string, Note[]>;
+
+/** A page that doesn't exist in the app yet, added on the board for an agent to build. */
+export type NewPage = {
+  id: string; project: string; topic: string; name: string;
+  /** the address it should have, e.g. /settings/billing */
+  path: string;
+  /** what's on it, what it's for, and where it's reached from */
+  description: string;
+  createdAt: number;
+  status?: "pending" | "resolved";
+};
 
 export function group(wall: Wall): Project[] {
   const byProject = new Map<string, Map<string, Topic>>();

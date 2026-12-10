@@ -3,7 +3,7 @@ import { Icon } from "./icons";
 import { MOD } from "./search";
 
 const GROUPS: { title: string; keys: [string[], string][] }[] = [
-  { title: "Tools", keys: [[["V"], "Select and restyle"], [["C"], "Comment on an element"], [["R"], "Measure and change spacing"], [["H"], "Hand, to pan the canvas"], [["Space"], "Hold to pan"], [["B"], "Browse links (App page)"]] },
+  { title: "Tools", keys: [[["V"], "Select and restyle"], [["C"], "Comment on an element"], [["R"], "Measure and change spacing"], [["P"], "Add a new page"], [["H"], "Hand, to pan the canvas"], [["Space"], "Hold to pan"], [["B"], "Browse links (App page)"]] },
   { title: "Canvas", keys: [[["/"], "Find a screen"], [["←", "→"], "Previous or next screen"], [["+", "−"], "Zoom in or out"], [["0"], "Fit everything"], [["Esc"], "Deselect"]] },
   { title: "Selection", keys: [[["Enter"], "Select what's inside"], [["Shift", "Enter"], "Select the parent"], [["Tab"], "Next element beside it"], [["Shift", "Tab"], "Previous element beside it"]] },
   { title: "Changes", keys: [[["N"], "Show or hide changes"], [[MOD, "Z"], "Undo a delete or resolve"], [["D"], "Design system"], [["?"], "These shortcuts"]] },

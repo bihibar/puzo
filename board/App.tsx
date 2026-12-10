@@ -4,8 +4,9 @@ import { DesignSystem } from "./DesignSystem";
 import { AppView } from "./AppView";
 import { SwatchContext, type Swatch } from "./ColorPicker";
 import { Inspector } from "./Inspector";
-import { NoteComposer } from "./NoteComposer";
-import { describe, noteFor } from "./notes";
+import { NoteComposer, type Scope } from "./NoteComposer";
+import { NewPageCard } from "./NewPageCard";
+import { describe, noteFor, pageNote } from "./notes";
 import { NotesPanel, type Resolved } from "./NotesPanel";
 import { Shortcuts } from "./Shortcuts";
 import { Toast, type ToastMsg } from "./Toast";
@@ -20,7 +21,7 @@ import { fetchNotes, write } from "./store";
 import { applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
 import type { VariantEdit } from "./variants";
 import { componentRoot, forceState, statesFor, type StateId } from "./states";
-import { group, type Note, type Notes, type Screen, type Wall } from "./types";
+import { group, type NewPage, type Note, type Notes, type Screen, type Wall } from "./types";
 
 type Page = "screens" | "app" | "design";
 const pageFromHash = (): Page => (location.hash.startsWith("#/design") ? "design" : location.hash.startsWith("#/app") ? "app" : "screens");
@@ -55,7 +56,17 @@ export function App() {
   const [rev, setRev] = useState(0);
   const [selected, setSelected] = useState<{ screenId: string; el: Element } | null>(null);
   // a note being written (on `el`) or edited (`noteId`), shown under `box` on its screen
-  const [composing, setComposing] = useState<{ screenId: string; box: Box; about: string; el?: Element; noteId?: string; text?: string } | null>(null);
+  // a note being written (on `el`) or edited (`noteId`), shown under `box` on its screen; `scopes`
+  // are the kinds it can be (this element, a new section beside it, the whole page)
+  const [composing, setComposing] = useState<{ screenId: string; box: Box; about: string; el?: Element; noteId?: string; text?: string; scopes?: Scope[]; scope?: Scope; place?: "before" | "after" } | null>(null);
+  // pages that don't exist yet, added on the board for an agent to build (pages.json in the wall)
+  const [newPages, setNewPages] = useState<NewPage[]>([]);
+  const [editingPage, setEditingPage] = useState<{ page: NewPage; fresh: boolean } | null>(null);
+  useEffect(() => { fetch("/api/pages").then((r) => (r.ok ? r.json() : [])).then((l) => setNewPages(Array.isArray(l) ? l : [])).catch(() => {}); }, []);
+  const savePages = useCallback((list: NewPage[]) => {
+    setNewPages(list);
+    fetch("/api/pages", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(list) }).catch(() => {});
+  }, []);
   // a component forced into a state stays forced while you select things inside it
   const [forced, setForced] = useState<{ root: Element; state: StateId; undo: () => void } | null>(null);
   const forcedRef = useRef(forced); forcedRef.current = forced;
@@ -106,6 +117,13 @@ export function App() {
     }, 1500);
     return () => clearInterval(t);
   }, [mapping]);
+  // New pages still to build. One counts as built once a screen with its address (or its name, in
+  // its group) has been captured, and then the captured screen takes its place.
+  const pendingPages = useMemo(() => {
+    if (!wall) return [];
+    const pathOf = (u: string) => { try { return new URL(u, "http://x").pathname; } catch { return u; } };
+    return newPages.filter((p) => p.status !== "resolved" && !wall.screens.some((s) => (p.path && pathOf(s.url) === p.path) || (s.project === p.project && s.topic === p.topic && s.name === p.name)));
+  }, [wall, newPages]);
   // The canvas also shows what's on the plan but not captured yet. Before Claude has written a
   // plan, a few blank pages stand in for "finding your screens".
   const canvasProjects = useMemo(() => {
@@ -114,22 +132,28 @@ export function App() {
     const ghosts: Screen[] = mapping && !wall.screens.length && !planned.length
       ? Array.from({ length: 6 }, (_, i) => ({ id: `ghost-${i}`, project: "Finding your screens", topic: "Reading the repository", name: "Looking for screens", caption: "", topicCaption: "", url: "", meta: {}, w: 1440, h: 900, dpr: 1, snapshot: false, order: i, status: "planned" as const }))
       : [];
-    if (!planned.length && !ghosts.length) return projects;
-    const screens = [...wall.screens, ...planned, ...ghosts].sort((a, b) => a.order - b.order);
+    // new pages sit at the end of the group they go with, dashed, until the real page is captured
+    const proposed: Screen[] = [...pendingPages, ...(editingPage?.fresh ? [editingPage.page] : [])].map((p) => ({
+      id: p.id, project: p.project, topic: p.topic, name: p.name, caption: p.description, topicCaption: "", url: p.path, meta: {},
+      w: 1440, h: 900, dpr: 1, snapshot: false, order: 1e15 + p.createdAt, status: "proposed" as const,
+    }));
+    if (!planned.length && !ghosts.length && !proposed.length) return projects;
+    const screens = [...wall.screens, ...planned, ...ghosts, ...proposed].sort((a, b) => a.order - b.order);
     return group({ ...wall, projects: [...wall.projects, ...(ghosts.length ? ["Finding your screens"] : [])], screens });
-  }, [wall, projects, mapping]);
+  }, [wall, projects, mapping, pendingPages, editingPage]);
   const lay = useMemo(() => layout(canvasProjects), [canvasProjects]);
   // what this mapping run has captured, newest first, for the filmstrip in the status bar
   const mapStart = companion.run?.kind === "map" ? companion.run.startedAt : null;
   const recentScreens = useMemo(() => (wall && mapStart ? wall.screens.filter((s) => (s.at ?? 0) >= mapStart).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).map((s) => ({ id: s.id, name: s.name, at: s.at ?? 0 })) : []), [wall, mapStart]);
   const list = useMemo(() => (wall ? entries(wall, notes, tweaks) : []), [wall, notes, tweaks]);
-  const count = list.reduce((n, e) => n + e.items.length, 0) + Object.keys(tweaks.tokens).length;
+  const count = list.reduce((n, e) => n + e.items.length, 0) + Object.keys(tweaks.tokens).length + pendingPages.length;
   const resolved = useMemo<Resolved[]>(() => (wall ? wall.screens.flatMap((s) => (notes[s.id] ?? []).filter(isResolved).map((n) => ({ s, n })))
     .sort((a, b) => (b.n.resolvedAt ?? "").localeCompare(a.n.resolvedAt ?? "")) : []), [wall, notes]);
   const pins = useMemo<Pin[]>(() => list.flatMap(({ s, items }) => items.map((e): Pin | null => {
     const box = e.kind === "note" ? boxOf(e.n) : e.t.box;
     if (!box) return null;
-    if (e.kind === "note") return { id: e.n.id, screenId: s.id, box, label: e.num, kind: "note", text: e.n.comment, detail: e.n.element };
+    if (e.kind === "note") return { id: e.n.id, screenId: s.id, box, label: e.num, kind: "note", text: e.n.comment, scope: e.n.scope, place: e.n.place,
+      detail: e.n.scope === "page" ? "Whole page" : e.n.scope === "section" ? `New section ${e.n.place ?? "after"} ${e.n.element}` : e.n.element };
     const changes = [...Object.keys(e.t.variants ?? {}), ...Object.keys(e.t.props)];
     return { id: e.t.id, screenId: s.id, box, label: e.num, kind: "tweak", text: `${e.t.label}${e.t.text ? ` “${e.t.text}”` : ""}`, detail: `${changes.length} style change${changes.length === 1 ? "" : "s"}: ${changes.join(", ")}` };
   }).filter((p): p is Pin => !!p)), [list]);
@@ -229,7 +253,7 @@ export function App() {
     setFocused(screenId);
     if (tool === "comment") {
       const r = el.getBoundingClientRect();
-      setComposing({ screenId, el, about: describe(el), box: { x: r.left, y: r.top, width: r.width, height: r.height } });
+      setComposing({ screenId, el, about: describe(el), box: { x: r.left, y: r.top, width: r.width, height: r.height }, scopes: ["element", "section", "page"] });
     } else { setComposing(null); setTab("design"); }
   }, [tool]);
   useEffect(() => { if (tool !== "comment") setComposing(null); }, [tool]);
@@ -264,20 +288,42 @@ export function App() {
     flip(done);
     say(done ? `Resolved ${num}. It's out of the prompt` : "Reopened. It's back in the prompt", () => flip(!done));
   }, [numOf, say]);
-  const saveNote = useCallback((text: string) => {
+  const saveNote = useCallback((text: string, scope: Scope = "element", place: "before" | "after" = "after") => {
     const c = composing;
     if (!c) return;
     const list = notes[c.screenId] ?? [];
-    if (c.noteId) changeNotes(c.screenId, list.map((n) => (n.id === c.noteId ? { ...n, comment: text } : n)));
-    else if (c.el?.isConnected) changeNotes(c.screenId, [...list, noteFor(c.el, text)]);
+    const screen = wall?.screens.find((s) => s.id === c.screenId);
+    if (c.noteId) changeNotes(c.screenId, list.map((n) => (n.id === c.noteId ? { ...n, comment: text, ...(n.scope === "section" ? { place } : {}) } : n)));
+    else if (scope === "page" && screen) changeNotes(c.screenId, [...list, pageNote(screen, text)]);
+    else if (c.el?.isConnected) changeNotes(c.screenId, [...list, noteFor(c.el, text, scope === "section" ? "section" : "element", place)]);
     setComposing(null);
     setTab("changes");
-  }, [composing, notes, changeNotes]);
+  }, [composing, notes, changeNotes, wall]);
+  // a note about a whole screen, from its name on the canvas
+  const notePage = useCallback((screenId: string) => {
+    const s = wall?.screens.find((x) => x.id === screenId);
+    if (!s) return;
+    setSelected(null);
+    setComposing({ screenId, box: { x: 0, y: 0, width: Math.min(s.w, 600), height: 0 }, about: "", scopes: ["page"], scope: "page" });
+  }, [wall]);
+  // a new page: it shows on the canvas at once, in the group of the screen in view, and opens its card
+  const addPage = useCallback(() => {
+    if (!wall) return;
+    const near = wall.screens.find((s) => s.id === (selected?.screenId ?? focused)) ?? wall.screens[0];
+    const page: NewPage = { id: `new-${Math.random().toString(36).slice(2, 10)}`, project: near?.project ?? "App", topic: near?.topic ?? "New pages", name: "New page", path: "", description: "", createdAt: Date.now() };
+    setComposing(null); setSelected(null);
+    setEditingPage({ page, fresh: true });
+    requestAnimationFrame(() => requestAnimationFrame(() => canvas.current?.focus(page.id)));
+  }, [wall, selected, focused]);
+  const editPage = useCallback((id: string) => {
+    const page = newPages.find((p) => p.id === id);
+    if (page) { setComposing(null); setEditingPage({ page, fresh: false }); }
+  }, [newPages]);
   // a pin on a screen: a note opens for editing, a style change shows in the list
   const openPin = useCallback((pin: Pin) => {
     const note = (notes[pin.screenId] ?? []).find((n) => n.id === pin.id);
     setTab("changes");
-    if (note) setComposing({ screenId: pin.screenId, box: pin.box, about: note.element, noteId: note.id, text: note.comment });
+    if (note) setComposing({ screenId: pin.screenId, box: pin.box, about: note.element, noteId: note.id, text: note.comment, scopes: [note.scope ?? "element"], scope: note.scope ?? "element", place: note.place });
   }, [notes]);
 
   const goPage = useCallback((p: Page) => { location.hash = p === "design" ? "/design" : p === "app" ? `/app${appScreen ? `/${appScreen}` : ""}` : "/"; }, [appScreen]);
@@ -297,6 +343,7 @@ export function App() {
       else if (k === "v" && page !== "design") setTool("select");
       else if (k === "h" && page === "screens") setTool("hand");
       else if (k === "r" && page === "screens") setTool("ruler");
+      else if (k === "p" && page === "screens") addPage();
       // walk the tree the way Figma does: Enter goes in, Shift+Enter goes out, Tab goes to the next sibling
       else if (selected?.el.isConnected && (e.key === "Enter" || e.key === "Tab")) {
         const el = selected.el;
@@ -308,13 +355,13 @@ export function App() {
       }
       else if (k === "b" && page === "app") setTool("browse");
       else if (k === "d") goPage(page === "design" ? "screens" : "design");
-      else if (e.key === "Escape") { setPanel(null); setSelected(null); setComposing(null); }
+      else if (e.key === "Escape") { setPanel(null); setSelected(null); setComposing(null); setEditingPage(null); }
     };
     addEventListener("keydown", onKey);
     // keys pressed inside a live frame arrive through the frame's window
     for (const { doc } of docs.current.values()) doc.defaultView?.addEventListener("keydown", onKey);
     return () => { removeEventListener("keydown", onKey); for (const { doc } of docs.current.values()) doc.defaultView?.removeEventListener("keydown", onKey); };
-  }, [page, goPage, rev, selected]);
+  }, [page, goPage, rev, selected, addPage]);
 
   const swatches = useMemo<Swatch[]>(() => (tokens ?? []).filter((t) => t.kind === "color" || t.kind === "palette")
     .map((t) => ({
@@ -326,7 +373,7 @@ export function App() {
 
   if (!wall) return <div className="loading" />;
   const screen = selected ? wall.screens.find((s) => s.id === selected.screenId) : null;
-  const copy = async () => (await buildPrompt(wall, notes, tweaks, tokens)).text;
+  const copy = async () => (await buildPrompt(wall, notes, tweaks, tokens, undefined, pendingPages)).text;
   const copyScreen = async (id: string) => (await buildPrompt(wall, notes, tweaks, tokens, id)).text;
   const canRun = !!companion.status?.canRun;
   const busy = starting || companion.run?.status === "running";
@@ -334,9 +381,9 @@ export function App() {
     if (busy || !count) return;
     setStarting(true);
     try {
-      const { text } = await buildPrompt(wall, notes, tweaks, tokens);
-      const screens = list.length, tokenCount = Object.keys(tweaks.tokens).length, items = count - tokenCount;
-      const label = `Puzo: ${[items && `${items} change${items === 1 ? "" : "s"} on ${screens} screen${screens === 1 ? "" : "s"}`, tokenCount && `${tokenCount} token change${tokenCount === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}`;
+      const { text } = await buildPrompt(wall, notes, tweaks, tokens, undefined, pendingPages);
+      const screens = list.length, tokenCount = Object.keys(tweaks.tokens).length, pageCount = pendingPages.length, items = count - tokenCount - pageCount;
+      const label = `Puzo: ${[items && `${items} change${items === 1 ? "" : "s"} on ${screens} screen${screens === 1 ? "" : "s"}`, pageCount && `${pageCount} new page${pageCount === 1 ? "" : "s"}`, tokenCount && `${tokenCount} token change${tokenCount === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}`;
       await companion.act("/api/run", { prompt: text, label });
     } finally { setStarting(false); }
   };
@@ -380,9 +427,17 @@ export function App() {
       <Icon name={t.icon} size={18} className={t.id === "select" ? "flip" : ""} />
     </button>
   ));
-  const composer = composing && {
+  const topics = [...new Set(wall.screens.map((s) => `${s.project} › ${s.topic}`))];
+  const composer = editingPage ? {
+    screenId: editingPage.page.id, box: { x: 120, y: 120, width: 600, height: 0 },
+    node: <NewPageCard key={editingPage.page.id} page={editingPage.page} topics={topics}
+      onSave={(p) => { savePages(editingPage.fresh ? [...newPages, p] : newPages.map((x) => (x.id === p.id ? p : x))); setEditingPage(null); setTab("changes"); }}
+      onCancel={() => setEditingPage(null)}
+      onDelete={editingPage.fresh ? undefined : () => { const gone = editingPage.page; savePages(newPages.filter((x) => x.id !== gone.id)); setEditingPage(null); say(`Deleted the new page “${gone.name}”`, () => savePages([...newPages])); }} />,
+  } : composing && {
     screenId: composing.screenId, box: composing.box,
-    node: <NoteComposer key={composing.noteId ?? "new"} about={composing.about} initial={composing.text} onSave={saveNote} onCancel={() => setComposing(null)}
+    node: <NoteComposer key={composing.noteId ?? `new-${composing.scopes?.join()}`} about={composing.about} initial={composing.text}
+      scopes={composing.scopes} scope={composing.scope} place={composing.place} onSave={saveNote} onCancel={() => setComposing(null)}
       onDelete={composing.noteId ? () => { deleteNote(composing.screenId, composing.noteId!); setComposing(null); } : undefined} />,
   };
 
@@ -413,10 +468,12 @@ export function App() {
           <>
             <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={tokenCount > 0} rev={rev}
               selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
+              onPageNote={notePage} onProposed={editPage}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
               {panelButtons}
               {toolButtons}
+              <button className="tool" onClick={addPage} aria-label="New page" title="New page (P)"><Icon name="plusSolid" size={16} /></button>
               <span className="dock-rule" />
               <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
               <button className="tool" onClick={() => setHelp({ instant: false })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="question" size={17} /></button>
@@ -479,6 +536,8 @@ export function App() {
         </div>
         <div className="side-body" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={tab !== "changes"}>
           <NotesPanel list={list} resolved={resolved} tweaks={tweaks} visible={tab === "changes"} onCopyScreen={copyScreen}
+            newPages={pendingPages} onOpenPage={(id) => { openScreen(id); editPage(id); }}
+            onDeletePage={(id) => { const gone = newPages.find((p) => p.id === id); savePages(newPages.filter((p) => p.id !== id)); if (gone) say(`Deleted the new page “${gone.name}”`, () => savePages([...newPages])); }}
             onOpen={(id, itemId) => openScreen(id, pins.find((x) => x.id === itemId)?.box)}
             onDeleteNote={deleteNote} onResolve={resolveNote}
             onDeleteTweak={(id) => {

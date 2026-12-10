@@ -734,3 +734,35 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .secondary:disabled { opacity: 0.5; cursor: default; }
 @media (hover: hover) and (pointer: fine) { .secondary:not(:disabled):hover { background: var(--sunken); } }
 @media (prefers-reduced-motion: reduce) { .update-notice { animation: none; } }
+
+/* a note can be about one element, a new section beside it, or the whole page */
+.composer-scope { padding: 2px; border-radius: 8px; }
+.composer-scope button { flex: 1; height: 24px; padding: 0 6px; font-size: 11.5px; }
+.composer-place { display: inline-flex; vertical-align: middle; gap: 1px; padding: 2px; border-radius: 6px; }
+.composer-place button { height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; }
+.composer-about:has(.composer-place) { overflow: visible; white-space: normal; line-height: 1.6; }
+
+/* a new section: a dashed bar across the element, where the section will go */
+.section-bar { position: absolute; z-index: 2; height: 0; border-top: calc(3px / var(--z)) dashed var(--accent); pointer-events: none; }
+.section-bar span { position: absolute; right: 0; top: calc(4px / var(--z)); padding: calc(2px / var(--z)) calc(6px / var(--z)); border-radius: calc(5px / var(--z)); background: var(--accent); color: #fff; font-size: calc(10.5px / var(--z)); font-weight: 600; white-space: nowrap; }
+.section-bar[data-place="before"] span { top: auto; bottom: calc(4px / var(--z)); }
+.world:not([data-names]) .section-bar span { display: none; }
+
+/* a new page: dashed, with what it's for written on it, until the real page is captured */
+.frame-proposed .frame-body { background: color-mix(in oklch, var(--accent-soft) 55%, var(--surface)); box-shadow: none; outline: calc(2px / var(--z)) dashed var(--accent); outline-offset: calc(-1px / var(--z)); cursor: pointer; }
+.ph-proposed { position: absolute; inset: 0; display: grid; align-content: center; justify-items: start; gap: 0.5em; padding: 10% 12%; color: var(--ink-2); font-size: clamp(24px, calc(12px / var(--z)), 56px); line-height: 1.4; }
+.ph-proposed strong { color: var(--ink); font-size: 1.8em; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
+.ph-proposed code { padding: 0.1em 0.45em; border-radius: 0.35em; background: var(--surface); color: var(--ink-2); font-size: 0.85em; box-shadow: 0 0 0 1px var(--line); }
+.ph-proposed p { display: -webkit-box; max-width: 40ch; overflow: hidden; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
+.ph-proposed .ph-empty { color: var(--ink-3); font-style: italic; }
+.ph-tag { padding: 0.15em 0.6em; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.7em; font-weight: 600; }
+.frame-proposed .frame-idx { color: var(--accent-text); font-weight: 600; }
+@media (hover: hover) and (pointer: fine) { .frame-proposed .frame-body:hover { outline-style: solid; } }
+
+/* the new page card */
+.page-card { width: 340px; }
+.page-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.page-field { display: grid; gap: 4px; min-width: 0; }
+.page-field > span { color: var(--ink-3); font-size: 11px; font-weight: 500; }
+.page-field input { width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; outline: 0; background: var(--sunken); color: var(--ink); font: inherit; font-size: 12.5px; user-select: text; }
+.page-field input:focus, .page-card textarea:focus { background: #fff; box-shadow: inset 0 0 0 1.5px var(--accent); }
