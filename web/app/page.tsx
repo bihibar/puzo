@@ -2,6 +2,7 @@
 import { Logo } from "@/components/brand/logo"
 import { CopyCommand } from "@/components/landing/copy-command"
 import { HeroDemo } from "@/components/landing/hero-demo"
+import { RunningBanner } from "@/components/landing/running-banner"
 import { pageMetadata } from "@/lib/metadata"
 
 export const metadata = pageMetadata({
@@ -46,6 +47,7 @@ export default function LandingPage() {
               </a>
               .
             </p>
+            <RunningBanner />
           </div>
         </div>
 
