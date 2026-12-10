@@ -145,3 +145,24 @@ export function draftPlan(root) {
   }
   return out;
 }
+
+/**
+ * Which pages a changed file belongs to, from where it sits in a file-based router: a page file
+ * is its own route; a layout file covers every route under it. Returns a path prefix and whether
+ * it covers the routes under it, or null for a file that isn't a page or a layout (a component,
+ * say, which could be used anywhere).
+ */
+export function routeOfFile(file) {
+  const f = file.replace(/\\/g, "/");
+  const clean = (segs) => "/" + segs.filter((s) => s && !/^\(.*\)$/.test(s) && !s.startsWith("@")).join("/");
+  let m = f.match(/(?:^|\/)app\/(?:(.*)\/)?(page|layout|template)\.(tsx|ts|jsx|js|mdx)$/);
+  if (m && !/(?:^|\/)app\/routes\//.test(f)) return { path: clean((m[1] ?? "").split("/")), below: m[2] !== "page" };
+  m = f.match(/(?:^|\/)pages\/(.+)\.(tsx|ts|jsx|js|mdx|vue|astro|md)$/);
+  if (m && !/(^|\/)(_app|_document)$/.test(m[1]) && !m[1].startsWith("api/")) {
+    if (/(^|\/)_layout$/.test(m[1])) return { path: clean(m[1].split("/").slice(0, -1)), below: true };
+    return { path: clean(m[1].replace(/(^|\/)index$/, "").split("/")), below: false };
+  }
+  m = f.match(/(?:^|\/)src\/routes\/(?:(.*)\/)?\+(page|layout)\.svelte$/);
+  if (m) return { path: clean((m[1] ?? "").split("/")), below: m[2] === "layout" };
+  return null;
+}

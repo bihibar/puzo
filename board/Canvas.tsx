@@ -52,6 +52,8 @@ type Props = {
   onProposed?: (id: string) => void;
   /** before and after: these screens show their "after" image from the last run instead */
   afterView?: { base: string; ids: Set<string> } | null;
+  /** screens whose page or layout code changed since they were captured */
+  stale?: Set<string>;
   /** draw the flow: an arrow from each link on a screen to the screen it opens */
   flows?: boolean;
   /** extra arrows, from a screen to a new page that should be linked from it */
@@ -59,7 +61,7 @@ type Props = {
   ref?: Ref<CanvasHandle>;
 };
 
-export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, flows = false, extraLinks = [], ref }: Props) {
+export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, stale, flows = false, extraLinks = [], ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const ruleX = useRef<HTMLCanvasElement>(null), ruleY = useRef<HTMLCanvasElement>(null);
@@ -329,7 +331,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
           </div>
         ))}
         {lay.frames.map((f, i) => (
-          <FrameView key={f.s.id} f={f} idx={i + 1} n={perFrame.get(f.s.id) ?? 0} tier={tiers[f.s.id] ?? "none"} after={afterView?.ids.has(f.s.id) ? afterView.base : null} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
+          <FrameView key={f.s.id} f={f} idx={i + 1} n={perFrame.get(f.s.id) ?? 0} tier={tiers[f.s.id] ?? "none"} after={afterView?.ids.has(f.s.id) ? afterView.base : null} stale={!!stale?.has(f.s.id)} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
             onLive={bindFrame} onDoc={onFrame} onClick={(e) => onFrameClick(f, e)} onApp={onApp ? () => onApp(f.s.id) : undefined}
             onOpen={() => (f.s.status === "proposed" ? onProposed?.(f.s.id) : f.s.status ? focus(f.s.id) : tool === "comment" && onPageNote ? onPageNote(f.s.id) : focus(f.s.id))} />
         ))}
@@ -402,11 +404,13 @@ function Outline({ lay, target, kind, rev }: { lay: Layout; target: Target | nul
   );
 }
 
-const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after, onLive, onDoc, onOpen, onClick, onApp }: {
+const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after, stale = false, onLive, onDoc, onOpen, onClick, onApp }: {
   /** `idx` is the screen's place on the wall, `n` how many open notes and changes it has */
   f: Frame; idx: number; n: number; tier: Tier; dim: boolean; current: boolean; onApp?: () => void;
   /** where this screen's "after" image is, when before and after shows after */
   after?: string | null;
+  /** its code changed since it was captured, so the picture may be out of date */
+  stale?: boolean;
   onLive: (el: HTMLIFrameElement, id: string) => void; onDoc: (id: string, doc: Document | null) => void;
   onOpen: () => void; onClick: (e: ReactMouseEvent<HTMLElement>) => void;
 }) {
@@ -426,6 +430,7 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
     <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} data-fresh={fresh || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
       <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom (with the comment tool: comment on the whole page) · double-click to open in the app">
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{n > 0 && <span className="frame-n">{n} open</span>}
+        {stale && !after && <span className="frame-stale" title="Its code changed since this screen was captured. Update the canvas to see it as it is now.">Changed</span>}
       </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
         {after && <span className="frame-after" aria-hidden>After</span>}

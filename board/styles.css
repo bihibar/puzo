@@ -2,7 +2,6 @@
   /* The same palette as the web app (web/app/globals.css): rose for action,
      mauve for every neutral, white surfaces. Keep the two in step. */
   --canvas: oklch(94.6% 0.004 325.6);
-  --dot: oklch(14.5% 0.008 326 / 0.09);
   --surface: #fff;
   --sunken: oklch(96% 0.003 325.6);
   --hover: oklch(14.5% 0.008 326 / 0.05);
@@ -64,7 +63,7 @@ h1, h2, h3, p { margin: 0; }
 .dot { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--note); vertical-align: middle; }
 
 /* the wall: frames at true size in world space */
-.canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; background-color: var(--canvas); background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 22px 22px; }
+.canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; background-color: var(--canvas); }
 .canvas[data-tool="comment"] .frame[data-live] iframe { cursor: crosshair; }
 .canvas[data-panning] { cursor: grab; }
 .pan-shield { position: absolute; inset: 0; z-index: 5; cursor: grab; }
@@ -842,3 +841,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .frame-name { font-size: calc(11px / var(--z)); line-height: 1.3; margin-bottom: calc(5px / var(--z)); }
 .frame-name > span:nth-child(2) { white-space: nowrap; }
 .world:not([data-names]) .frame-idx, .world:not([data-names]) .frame-n { display: none; }
+
+/* a screen whose code changed since it was captured */
+.frame-stale { flex: none; padding: 0 0.5em; border-radius: 999px; background: #fdf1dc; color: #8a5a12; font-weight: 600; }
+
+/* the topic label sits in a 300-unit head above its screens; zoomed out, it and the screen names
+   (fixed sizes on screen) need more than that, so the label rises by just the difference */
+.label-topic { transform: translateY(min(0px, calc(300px - 46px / var(--z)))); }

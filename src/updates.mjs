@@ -4,7 +4,7 @@
 // The board shows these as "Update canvas" at the top of the right panel.
 import fs from "node:fs";
 import path from "node:path";
-import { draftPlan } from "./routes.mjs";
+import { draftPlan, routeOfFile } from "./routes.mjs";
 import { sh } from "./repo.mjs";
 
 const UI = /\.(tsx|jsx|ts|js|vue|svelte|astro|mdx|css|scss|sass|less|html)$/;
@@ -17,6 +17,11 @@ export const mappedFile = (wallDir) => path.join(wallDir, "mapped.json");
 function pattern(route) {
   const src = route.split("/").map((s) => (/^(\[.*\]|:.+|\$.+)$/.test(s) ? "[^/]+" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/");
   return new RegExp(`^${src}/?$`);
+}
+/** Every path at or under a route (a layout's reach). */
+function under(route) {
+  const segs = route.split("/").filter(Boolean).map((s) => (/^(\[.*\]|:.+|\$.+)$/.test(s) ? "[^/]+" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  return new RegExp(`^${segs.length ? "/" + segs.join("/") : ""}(/.*)?$`);
 }
 const pathOf = (u) => { try { return new URL(u, "http://x").pathname; } catch { return String(u || ""); } };
 
@@ -50,15 +55,29 @@ export async function checkUpdates(root, wallDir) {
 
   // UI files that are different now from when the canvas was made
   let changedFiles = 0;
+  const changed = [];
   const mapped = readJSON(mappedFile(wallDir), null);
   if (mapped?.commit) {
     const now = await uiState(root, mapped.commit);
     const then = mapped.files ?? {};
-    for (const [f, hash] of Object.entries(now)) if (then[f] !== hash) changedFiles++;
-    for (const f of Object.keys(then)) if (!(f in now)) changedFiles++;
+    for (const [f, hash] of Object.entries(now)) if (then[f] !== hash) { changedFiles++; changed.push(f); }
+    for (const f of Object.keys(then)) if (!(f in now)) { changedFiles++; changed.push(f); }
+  }
+  // a screen's page is the address it was planned for (it may have landed somewhere else, a
+  // sign-in redirect say), or where it was captured
+  const planned = new Map(plan.filter((e) => e.path).map((e) => [`${e.topic ?? ""}\u0000${e.name}`, e.path]));
+  const byName = new Map(plan.filter((e) => e.path).map((e) => [e.name, e.path]));
+  const addressOf = (s) => pathOf(planned.get(`${s.topic}\u0000${s.name}`) ?? byName.get(s.name) ?? s.url);
+  // screens whose own page file, or a layout above them, changed: marked on the canvas
+  const stale = new Set();
+  for (const f of changed) {
+    const r = routeOfFile(f);
+    if (!r) continue;
+    const re = r.below ? under(r.path) : pattern(r.path);
+    for (const s of screens) if (re.test(addressOf(s))) stale.add(s.id);
   }
 
-  const value = newPages.length || changedFiles ? { newPages: newPages.slice(0, 20), newCount: newPages.length, changedFiles, since: mapped?.at ?? null } : null;
+  const value = newPages.length || changedFiles ? { newPages: newPages.slice(0, 20), newCount: newPages.length, changedFiles, stale: [...stale], since: mapped?.at ?? null } : null;
   cache = { at: now, key: wallDir, value };
   return value;
 }

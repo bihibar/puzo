@@ -28,7 +28,7 @@ export type Status = {
   canRun: boolean;
   run: Run | null;
   /** The repository has moved on since its screens were captured: new pages, or changed UI code. */
-  updates?: { newPages: { name: string; path: string }[]; newCount: number; changedFiles: number; since: number | null } | null;
+  updates?: { newPages: { name: string; path: string }[]; newCount: number; changedFiles: number; stale?: string[]; since: number | null } | null;
 };
 
 const settling = (r: Run | null) => !!r && (r.status === "running" || r.pr?.status === "opening");

@@ -116,6 +116,9 @@ export function App() {
     if (r.kind === "map") fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {});
     if (r.kind === "review") { loadSuggestions(); if (r.status === "done") setTab("changes"); }
   });
+  // screens whose page or layout code changed since they were captured
+  const staleList = companion.status?.updates?.stale;
+  const staleSet = useMemo(() => new Set(staleList ?? []), [staleList]);
   const [starting, setStarting] = useState(false);
   // before and after: show the changed screens as the last run left them
   const [showAfter, setShowAfter] = useState(false);
@@ -539,7 +542,7 @@ export function App() {
           <>
             <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={tokenCount > 0} rev={rev}
               selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
-              onPageNote={notePage} onProposed={editPage} afterView={afterView}
+              onPageNote={notePage} onProposed={editPage} afterView={afterView} stale={staleSet}
               flows={flows} extraLinks={pendingPages.filter((p) => p.from).map((p) => ({ from: p.from!, to: p.id }))}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
