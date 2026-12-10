@@ -49,14 +49,12 @@ export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, re
         <button className="icon-button small" onClick={onClose} aria-label="Deselect" title="Deselect (Esc)"><Icon name="x" size={16} /></button>
       </header>
       <section className="inspector-state" aria-label="Component state">
-        <div className="inspector-state-head">
-          <h3>State</h3>
+        <div className="inspector-state-row">
+          <label htmlFor="force-state">State</label>
           {component !== el && <span title="States apply to the component this element belongs to">{labelOf(component).label}{labelOf(component).text ? ` · ${labelOf(component).text}` : ""}</span>}
-        </div>
-        <div className="states seg" role="radiogroup" aria-label="Force a state">
-          {states.map((s) => (
-            <button key={s} role="radio" aria-checked={state === s} className="state" onClick={() => onState(s)}>{STATE_LABEL[s]}</button>
-          ))}
+          <select id="force-state" className="composer-kind state-select" value={state} onChange={(e) => onState(e.target.value as StateId)}>
+            {states.map((st) => <option key={st} value={st}>{STATE_LABEL[st]}</option>)}
+          </select>
         </div>
         {state !== "default" && <p className="inspector-state-note">Changes below apply {STATE_LABEL[state].toLowerCase()} only</p>}
       </section>

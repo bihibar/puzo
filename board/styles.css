@@ -783,3 +783,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .states.seg .state { flex: 1 1 auto; min-width: 0; height: 24px; padding: 0 3px; border-radius: 6px; background: transparent; color: var(--ink-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .states.seg .state[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 550; box-shadow: var(--shadow-1); }
 @media (hover: hover) and (pointer: fine) { .states.seg .state:not([aria-checked="true"]):hover { background: transparent; color: var(--ink); } }
+
+/* the state to show and edit: one dropdown on the label's row */
+.inspector-state-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inspector-state-row label { flex: none; color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
+.inspector-state-row span { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.inspector-state-row .state-select { margin-left: auto; height: 26px; min-width: 104px; font-size: 12px; }
+.inspector-state { padding: 8px 12px 8px 14px; }
