@@ -12,10 +12,12 @@ function Elapsed({ since }: { since: number }) {
 }
 
 /** What Claude is doing on this machine, and what to do with the result. */
-export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onClearDone }: {
+export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onClearDone, showAfter = false, onShowAfter }: {
   run: Run | null; error: string | null; onCancel: () => void; onPullRequest: () => void; onDismiss: () => void;
   /** clears the items Claude reported as done from the Changes list */
   onClearDone?: () => void;
+  /** before and after: whether the canvas shows the changed screens as the run left them */
+  showAfter?: boolean; onShowAfter?: (after: boolean) => void;
 }) {
   if (!run) return error ? <aside className="run" data-feedback-toolbar role="alert"><p className="run-error">{error}</p></aside> : null;
 
@@ -45,6 +47,15 @@ export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onCle
       )}
 
       {changed && <p className="run-sub">{plural(run.files.length, "file")} changed on <code>{run.branch}</code>. Your own folder wasn't touched.</p>}
+      {run.after && onShowAfter && (
+        <div className="run-compare">
+          <span>{plural(run.after.ids.length, "changed screen")}</span>
+          <div className="seg" role="radiogroup" aria-label="Show the screens">
+            <button role="radio" aria-checked={!showAfter} onClick={() => onShowAfter(false)}>Before</button>
+            <button role="radio" aria-checked={showAfter} onClick={() => onShowAfter(true)}>After</button>
+          </div>
+        </div>
+      )}
       {run.results && Object.keys(run.results).length > 0 && (() => {
         const r = Object.values(run.results);
         const done = r.filter((x) => x.status !== "blocked").length, blocked = r.length - done;

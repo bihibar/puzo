@@ -810,3 +810,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .run-results { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-2); }
 .run-results .ok { color: #1a7f4b; font-weight: 600; }
 .run-results .warn { color: #9a5b0a; font-weight: 600; }
+
+/* before and after */
+.run-compare { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-2); }
+.run-compare .seg { padding: 2px; border-radius: 8px; }
+.run-compare .seg button { height: 24px; padding: 0 10px; font-size: 12px; }
+.frame-after { position: absolute; z-index: 2; top: calc(8px / var(--z)); right: calc(8px / var(--z)); padding: calc(2px / var(--z)) calc(8px / var(--z)); border-radius: 999px; background: #1a7f4b; color: #fff; font-size: calc(11px / var(--z)); font-weight: 600; }

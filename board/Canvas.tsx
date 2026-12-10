@@ -50,10 +50,12 @@ type Props = {
   onPageNote?: (screenId: string) => void;
   /** a new page (one that doesn't exist yet) was clicked: edit it */
   onProposed?: (id: string) => void;
+  /** before and after: these screens show their "after" image from the last run instead */
+  afterView?: { base: string; ids: Set<string> } | null;
   ref?: Ref<CanvasHandle>;
 };
 
-export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, ref }: Props) {
+export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const ruleX = useRef<HTMLCanvasElement>(null), ruleY = useRef<HTMLCanvasElement>(null);
@@ -323,7 +325,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
           </div>
         ))}
         {lay.frames.map((f, i) => (
-          <FrameView key={f.s.id} f={f} idx={i + 1} n={perFrame.get(f.s.id) ?? 0} tier={tiers[f.s.id] ?? "none"} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
+          <FrameView key={f.s.id} f={f} idx={i + 1} n={perFrame.get(f.s.id) ?? 0} tier={tiers[f.s.id] ?? "none"} after={afterView?.ids.has(f.s.id) ? afterView.base : null} dim={!!q && !hit.has(f.s.id)} current={f.s.id === selected?.screenId}
             onLive={bindFrame} onDoc={onFrame} onClick={(e) => onFrameClick(f, e)} onApp={onApp ? () => onApp(f.s.id) : undefined}
             onOpen={() => (f.s.status === "proposed" ? onProposed?.(f.s.id) : f.s.status ? focus(f.s.id) : tool === "comment" && onPageNote ? onPageNote(f.s.id) : focus(f.s.id))} />
         ))}
@@ -395,9 +397,11 @@ function Outline({ lay, target, kind, rev }: { lay: Layout; target: Target | nul
   );
 }
 
-const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLive, onDoc, onOpen, onClick, onApp }: {
+const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after, onLive, onDoc, onOpen, onClick, onApp }: {
   /** `idx` is the screen's place on the wall, `n` how many open notes and changes it has */
   f: Frame; idx: number; n: number; tier: Tier; dim: boolean; current: boolean; onApp?: () => void;
+  /** where this screen's "after" image is, when before and after shows after */
+  after?: string | null;
   onLive: (el: HTMLIFrameElement, id: string) => void; onDoc: (id: string, doc: Document | null) => void;
   onOpen: () => void; onClick: (e: ReactMouseEvent<HTMLElement>) => void;
 }) {
@@ -406,7 +410,7 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLiv
   const was = useRef(f.s.status);
   const [fresh, setFresh] = useState(false);
   useEffect(() => { if (was.current && !f.s.status) setFresh(true); was.current = f.s.status; }, [f.s.status]);
-  const isLive = tier === "live" && !f.s.status;
+  const isLive = tier === "live" && !f.s.status && !after;
   useEffect(() => {
     if (!isLive) { setLoaded(false); return; }
     return () => onDoc(f.s.id, null);
@@ -419,7 +423,8 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLiv
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{n > 0 && <span className="frame-n">{n} open</span>}
       </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
-        {tier !== "none" && !(isLive && loaded) && <img src={`/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />}
+        {after && <span className="frame-after" aria-hidden>After</span>}
+        {tier !== "none" && !(isLive && loaded) && <img key={after ? "after" : "before"} src={after ? `${after}/${f.s.id}.preview.jpg` : `/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />}
         {isLive && (
           <iframe title={f.s.name} src={`/wall/snaps/${f.s.id}.html`} data-loaded={loaded || undefined}
             onLoad={(e) => { const el = e.currentTarget; onDoc(f.s.id, el.contentDocument); setLoaded(true); onLive(el, f.s.id); }} />

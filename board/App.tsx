@@ -103,6 +103,10 @@ export function App() {
   // mapping run has filled the wall, so load it again.
   const companion = useCompanion((r) => { if (r.kind === "map") fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {}); });
   const [starting, setStarting] = useState(false);
+  // before and after: show the changed screens as the last run left them
+  const [showAfter, setShowAfter] = useState(false);
+  const after = companion.run?.kind === "changes" && companion.run.after ? companion.run.after : null;
+  const afterView = useMemo(() => (after && showAfter ? { base: after.base, ids: new Set(after.ids) } : null), [after, showAfter]);
   // what the last changes run says it did with each item: shown on its pin and in Changes
   const runResults = useMemo(() => (companion.run?.kind === "changes" && companion.run.status === "done" ? companion.run.results ?? {} : {}), [companion.run]);
   useEffect(() => { if (wall) document.title = `${wall.name} · ${page === "design" ? "Design system" : page === "app" ? "App" : "Screens"} · Puzo`; }, [wall, page]);
@@ -419,7 +423,10 @@ export function App() {
       const sent = entries(wall, sendNotes, sendTweaks);
       const screens = sent.length, tokenCount = Object.keys(sendTweaks.tokens).length, pageCount = sendPages.length, items = sent.reduce((n, e) => n + e.items.length, 0);
       const label = `Puzo: ${[items && `${items} change${items === 1 ? "" : "s"} on ${screens} screen${screens === 1 ? "" : "s"}`, pageCount && `${pageCount} new page${pageCount === 1 ? "" : "s"}`, tokenCount && `${tokenCount} token change${tokenCount === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}`;
-      await companion.act("/api/run", { prompt: text, label, items: itemsOf() });
+      const pathOf = (u: string) => { try { return new URL(u, "http://x").pathname; } catch { return "/"; } };
+      const shots = [...sent.map((e) => ({ project: e.s.project, topic: e.s.topic, name: e.s.name, path: pathOf(e.s.url) })), ...sendPages.filter((p) => p.path).map((p) => ({ project: p.project, topic: p.topic, name: p.name, path: p.path }))];
+      setShowAfter(false);
+      await companion.act("/api/run", { prompt: text, label, items: itemsOf(), screens: shots });
     } finally { setStarting(false); }
   };
   const counts = new Map(list.map((e) => [e.s.id, e.items.length]));
@@ -504,7 +511,7 @@ export function App() {
           <>
             <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={tokenCount > 0} rev={rev}
               selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
-              onPageNote={notePage} onProposed={editPage}
+              onPageNote={notePage} onProposed={editPage} afterView={afterView}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
               {panelButtons}
@@ -600,7 +607,7 @@ export function App() {
           onCancel={() => companion.act("/api/run/cancel")}
           onPullRequest={() => companion.act("/api/run/pr")}
           onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }}
-          onClearDone={clearDone} />
+          onClearDone={clearDone} showAfter={showAfter} onShowAfter={(v) => { setShowAfter(v); if (v && after?.ids[0]) { goPage("screens"); requestAnimationFrame(() => canvas.current?.focus(after.ids[0])); } }} />
       </aside>
       <Shortcuts open={!!help} instant={!!help?.instant} onClose={closeHelp} />
     </div>

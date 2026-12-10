@@ -12,6 +12,8 @@ export type Run = {
   files: { status: string; path: string }[];
   /** what Claude reported for each item of a changes run, by the board's item id */
   results?: Record<string, { status: string; where: string; note: string }>;
+  /** the changed screens captured from the run's copy of the app: images at `${base}/${id}.preview.jpg` */
+  after?: { base: string; ids: string[] };
   screens?: number; branch: string | null;
   pr: null | { status: "opening" | "open" | "pushed" | "failed"; url?: string | null; error?: string };
 };

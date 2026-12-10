@@ -20,7 +20,9 @@ const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture
 // accepted (they land in the worktree, or in .puzo/); shell commands are limited to the
 // project's own scripts and read-only git.
 const SCRIPTS = ["Bash(npm run:*)", "Bash(npm test:*)", "Bash(npm ci:*)", "Bash(npm install:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(bun:*)"];
-const CHANGES = [...SCRIPTS, "Bash(npx tsc:*)", "Bash(npx eslint:*)", "Bash(npx prettier:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"];
+const CHANGES = [...SCRIPTS, "Bash(npx tsc:*)", "Bash(npx eslint:*)", "Bash(npx prettier:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
+  // to show the result: start this copy's dev server and capture the changed screens
+  "Bash(PUZO_BASE_URL=*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
 const MAPPING = [...SCRIPTS, "Bash(node .puzo/capture.mjs:*)", "Bash(PUZO_BASE_URL=*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
 
 const first = (s, n = 160) => { const l = String(s ?? "").trim().split("\n")[0]; return l.length > n ? `${l.slice(0, n - 1)}…` : l; };
@@ -105,7 +107,43 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     if (andBranch) await sh("git", ["branch", "-D", run.branch], { cwd: repo.root });
   }
 
-  async function changes(prompt) {
+  /**
+   * The "after" half of before and after: a script that captures the changed screens from this
+   * run's copy of the app into wall/after/<run>, and the steps that ask Claude to run it once
+   * the changes are made. Claude starts the copy's dev server, since only it knows how.
+   */
+  function afterStep(screens) {
+    if (!screens.length) return "";
+    const dir = path.join(wallDir, "after", run.id);
+    const script = path.join(repo.root, ".puzo", "runs", `${run.id}-after.mjs`);
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(script, [
+      `// Captures the screens this run changed, from the run's own copy of the app (made by Puzo).`,
+      `import { createRequire } from "node:module";`,
+      `const require = createRequire(${JSON.stringify(path.join(repo.root, ".puzo", "package.json"))});`,
+      `const { chromium } = require("playwright");`,
+      `const { createWall } = await import(${JSON.stringify(CAPTURE)});`,
+      `const wall = createWall(${JSON.stringify(dir)}, { name: "after" });`,
+      `const browser = await chromium.launch();`,
+      `await wall.captureAll(browser, ${JSON.stringify(screens)}, { base: process.env.PUZO_BASE_URL });`,
+      `await browser.close();`,
+    ].join("\n"));
+    run.afterDir = dir;
+    return `
+
+## Last: show the result
+
+Once the changes are made and the checks pass, capture the changed screens so the reviewer can compare before and after:
+
+1. Start this copy's dev server in the background on a free port that nothing else is using (not the port the original app runs on). Install dependencies first only if the server can't start without them.
+2. Wait until it answers, then run \`PUZO_BASE_URL=http://localhost:<port> node ${script}\`.
+3. Stop the dev server you started.
+
+If the app can't be started here, skip this and say so in one line after the report. It is not one of the numbered items.
+`;
+  }
+
+  async function changes(prompt, screens = []) {
     const wt = worktree();
     fs.mkdirSync(path.dirname(wt), { recursive: true });
     const head = await sh("git", ["rev-parse", "--short", "HEAD"], { cwd: repo.root });
@@ -116,7 +154,7 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     if (dirty.stdout) note("Uncommitted changes in your folder are not part of this run");
     if (run.status !== "running") return dropWorktree(true);
 
-    const out = await launch(wt, prompt, CHANGES, ["--add-dir", wallDir]);
+    const out = await launch(wt, prompt + afterStep(screens), CHANGES, ["--add-dir", wallDir]);
     if (run.status === "cancelled") return dropWorktree(true);
     if (out.code !== 0 || run.failedInside) return end("failed", first(run.report || lastLine(out.err) || `Claude Code stopped with code ${out.code}`, 400));
 
@@ -136,6 +174,12 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     note(run.files.length ? `Changed ${run.files.length} file${run.files.length === 1 ? "" : "s"}` : "Nothing needed changing");
     // which items Claude says it did, so the board can mark each pin
     run.results = readResults(run.report, run.items);
+    // the changed screens as they look now, if Claude could capture them
+    const after = run.afterDir && path.join(run.afterDir, "screens");
+    if (after && fs.existsSync(after)) {
+      const ids = fs.readdirSync(after).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
+      if (ids.length) run.after = { base: `/wall/after/${run.id}/screens`, ids };
+    }
     end("done");
   }
 
@@ -228,13 +272,14 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
   return {
     current: view,
 
-    startChanges({ prompt, label, items }) {
+    startChanges({ prompt, label, items, screens }) {
       if (!String(prompt || "").trim()) throw new RunError(400, "There are no changes to make yet.");
       begin("changes", first(label, 120));
       // the prompt's item numbers ("1.2", "D.1", "P.1") and the board ids they stand for
       run.items = items && typeof items === "object" ? Object.fromEntries(Object.entries(items).filter(([k, v]) => /^([DP]\.)?\d+(\.\d+)?$/.test(k) && typeof v === "string").slice(0, 500)) : {};
       busy = true;
-      changes(String(prompt)).catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
+      const shots = Array.isArray(screens) ? screens.filter((s) => s && s.project && s.topic && s.name && typeof s.path === "string").slice(0, 60).map((s) => ({ project: String(s.project), topic: String(s.topic), name: String(s.name), path: String(s.path) })) : [];
+      changes(String(prompt), shots).catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
       return view();
     },
 
