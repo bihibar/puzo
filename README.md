@@ -50,7 +50,7 @@ npm run typecheck
 node bin/puzo.mjs    # run the companion from source, inside any repository
 ```
 
-`PUZO_APP_URL` sets which web app the companion opens (default `https://puzo.tinkeringpixels.com`; use `http://localhost:3000` when working on `web/`). `PUZO_CLAUDE_BIN` points at a different Claude Code binary.
+`PUZO_APP_URL` sets which web app the companion opens (default `https://trypuzo.com`; use `http://localhost:3000` when working on `web/`). `PUZO_CLAUDE_BIN` points at a different Claude Code binary.
 
 ## How the local server stays safe
 
