@@ -23,6 +23,7 @@ import text from "amicons/icons/round/line/text-i.svg?raw";
 import droplet from "amicons/icons/round/line/droplet.svg?raw";
 import select from "amicons/icons/round/line/navigation.svg?raw";
 import desktop from "amicons/icons/round/line/desktop.svg?raw";
+import smartphone from "amicons/icons/round/line/smartphone.svg?raw";
 import back from "amicons/icons/round/line/arrow-left.svg?raw";
 import forward from "amicons/icons/round/line/arrow-right.svg?raw";
 import down from "amicons/icons/round/line/chevron-small-down.svg?raw";
@@ -44,7 +45,7 @@ import fitSolid from "amicons/icons/round/solid/arrows-down-left-up-right.svg?ra
 // not in the set: a ruler, for the measure tool
 const rulerSolid = `<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" fill="none" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M15.94 2.44a1.5 1.5 0 0 1 2.12 0l3.5 3.5a1.5 1.5 0 0 1 0 2.12l-13.5 13.5a1.5 1.5 0 0 1-2.12 0l-3.5-3.5a1.5 1.5 0 0 1 0-2.12zM14.7 6.8a.75.75 0 0 0-1.06 1.06l1.5 1.5a.75.75 0 1 0 1.06-1.06zm-3 3a.75.75 0 1 0-1.06 1.06l2.5 2.5a.75.75 0 1 0 1.06-1.06zm-3 3a.75.75 0 0 0-1.06 1.06l1.5 1.5a.75.75 0 1 0 1.06-1.06z" clip-rule="evenodd"/></svg>`;
 
-const SVG = { rulerSolid, hash, hexagon, checkCircle, question, x, left, right, copy, check, notes, search, plus, minus, fit, external, bin, pin, file, comment, hand, palette, layers, undo, eye, text, droplet, select, commentSolid, selectSolid, handSolid, minusSolid, plusSolid, fitSolid, desktop, back, forward, down, playSolid, grid, list };
+const SVG = { rulerSolid, hash, hexagon, checkCircle, question, x, left, right, copy, check, notes, search, plus, minus, fit, external, bin, pin, file, comment, hand, palette, layers, undo, eye, text, droplet, select, commentSolid, selectSolid, handSolid, minusSolid, plusSolid, fitSolid, desktop, smartphone, back, forward, down, playSolid, grid, list };
 export type IconName = keyof typeof SVG;
 
 export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {

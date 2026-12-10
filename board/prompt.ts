@@ -127,7 +127,8 @@ export function renderPrompt(wall: Wall, list: ScreenEntries[], tweaks: Tweaks, 
   }
 
   for (const { s, i, items } of list) {
-    L.push(`## ${i}. ${s.project} › ${s.topic} › ${s.name}`);
+    L.push(`## ${i}. ${s.project} › ${s.topic} › ${s.name}${s.size === "phone" ? " (phone)" : ""}`);
+    if (s.size === "phone") L.push(`- Size: phone. These notes are about how the screen looks on phones: make the change for small screens (with the app's responsive styles) and keep the desktop layout as it is.`);
     if (s.url) L.push(`- URL: ${s.url}`);
     L.push(`- Viewport: ${s.w}×${s.h} CSS px at ${s.dpr}x${typeof s.at === "number" ? `, captured ${day(s.at)}` : ""}`);
     for (const [k, v] of Object.entries(s.meta ?? {})) L.push(`- ${k}: ${v}`);

@@ -17,6 +17,8 @@ export type Screen = {
   /** Only on a screen that is on the plan but not captured (yet): see Wall.planned. "proposed" is a
    *  new page someone added on the board, which doesn't exist in the app yet (see NewPage). */
   status?: "planned" | "capturing" | "failed" | "skipped" | "proposed";
+  /** a phone-size capture of the screen `of` (missing for desktop) */
+  size?: "phone"; of?: string;
   /** links on the screen to other pages of the app (pathname), and where they sit, in CSS px */
   links?: { to: string; x: number; y: number; w: number; h: number; text: string }[];
   reason?: string;
@@ -27,6 +29,8 @@ export type Wall = {
   /** Screens on the plan that haven't landed: being captured, or couldn't be (with the reason). */
   planned?: Screen[];
   progress?: { total: number; done: number; failed: number; started?: boolean } | null;
+  /** the sizes the capture takes */
+  sizes?: ("desktop" | "phone")[];
 };
 
 export type Topic = { name: string; caption: string; screens: Screen[] };

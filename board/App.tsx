@@ -10,6 +10,7 @@ import { describe, noteFor, pageNote } from "./notes";
 import { NotesPanel, type Resolved, type Suggestion } from "./NotesPanel";
 import { Shortcuts } from "./Shortcuts";
 import { Palette, type Command } from "./Palette";
+import { Popover } from "./Popover";
 import { Toast, type ToastMsg } from "./Toast";
 import { ScreenList } from "./ScreenList";
 import { CopyButton } from "./CopyButton";
@@ -30,6 +31,9 @@ const appScreenFromHash = () => location.hash.match(/^#\/app\/([\w-]+)/)?.[1] ??
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const noop = () => {};
+
+type SizeView = "desktop" | "phone" | "both";
+const SIZE_LABEL: Record<SizeView, string> = { desktop: "Desktop", phone: "Phone", both: "Desktop and phone" };
 
 export function App() {
   const [wall, setWall] = useState<Wall | null>(null);
@@ -140,7 +144,16 @@ export function App() {
   const runResults = useMemo(() => (companion.run?.kind === "changes" && companion.run.status === "done" ? companion.run.results ?? {} : {}), [companion.run]);
   useEffect(() => { if (wall) document.title = `${wall.name} · ${page === "design" ? "Design system" : page === "app" ? "App" : "Screens"} · Puzo`; }, [wall, page]);
 
-  const projects = useMemo(() => (wall ? group(wall) : []), [wall]);
+  // which sizes the canvas shows: desktop, phone, or both side by side
+  const [sizeView, setSizeView] = useState<SizeView>(() => (localStorage.getItem("puzo.size") as SizeView) || "desktop");
+  useEffect(() => { localStorage.setItem("puzo.size", sizeView); }, [sizeView]);
+  const [sizeMenu, setSizeMenu] = useState<HTMLElement | null>(null);
+  const shown = useMemo(() => {
+    if (!wall) return null;
+    const fits = (s: Screen) => sizeView === "both" || (sizeView === "phone" ? s.size === "phone" : !s.size);
+    return { ...wall, screens: wall.screens.filter(fits), planned: wall.planned?.filter(fits) };
+  }, [wall, sizeView]);
+  const projects = useMemo(() => (shown ? group(shown) : []), [shown]);
   const mapping = companion.run?.kind === "map" && companion.run.status === "running";
   // While Claude maps the app the wall fills in as screens land: ask for it every second and a half.
   // It only changes (and redraws) when a screen arrives or the plan moves on.
@@ -165,20 +178,20 @@ export function App() {
   // The canvas also shows what's on the plan but not captured yet. Before Claude has written a
   // plan, a few blank pages stand in for "finding your screens".
   const canvasProjects = useMemo(() => {
-    if (!wall) return [];
-    const planned = wall.planned ?? [];
-    const ghosts: Screen[] = mapping && !wall.screens.length && !planned.length
+    if (!shown) return [];
+    const planned = shown.planned ?? [];
+    const ghosts: Screen[] = mapping && !shown.screens.length && !planned.length
       ? Array.from({ length: 6 }, (_, i) => ({ id: `ghost-${i}`, project: "Finding your screens", topic: "Reading the repository", name: "Looking for screens", caption: "", topicCaption: "", url: "", meta: {}, w: 1440, h: 900, dpr: 1, snapshot: false, order: i, status: "planned" as const }))
       : [];
     // new pages sit at the end of the group they go with, dashed, until the real page is captured
-    const proposed: Screen[] = [...pendingPages, ...(editingPage?.fresh ? [editingPage.page] : [])].map((p) => ({
+    const proposed: Screen[] = sizeView === "phone" ? [] : [...pendingPages, ...(editingPage?.fresh ? [editingPage.page] : [])].map((p) => ({
       id: p.id, project: p.project, topic: p.topic, name: p.name, caption: p.description, topicCaption: "", url: p.path, meta: {},
       w: 1440, h: 900, dpr: 1, snapshot: false, order: 1e15 + p.createdAt, status: "proposed" as const,
     }));
     if (!planned.length && !ghosts.length && !proposed.length) return projects;
-    const screens = [...wall.screens, ...planned, ...ghosts, ...proposed].sort((a, b) => a.order - b.order);
-    return group({ ...wall, projects: [...wall.projects, ...(ghosts.length ? ["Finding your screens"] : [])], screens });
-  }, [wall, projects, mapping, pendingPages, editingPage]);
+    const screens = [...shown.screens, ...planned, ...ghosts, ...proposed].sort((a, b) => a.order - b.order);
+    return group({ ...shown, projects: [...shown.projects, ...(ghosts.length ? ["Finding your screens"] : [])], screens });
+  }, [shown, projects, mapping, pendingPages, editingPage, sizeView]);
   const lay = useMemo(() => layout(canvasProjects), [canvasProjects]);
   // what this mapping run has captured, newest first, for the filmstrip in the status bar
   const mapStart = companion.run?.kind === "map" ? companion.run.startedAt : null;
@@ -504,7 +517,7 @@ export function App() {
     if (canRun && !busy && companion.status?.updates) act("update", "Update canvas", () => { goPage("screens"); void companion.act("/api/run/update"); });
     if (canRun && !busy && !wall.screens.length) act("map", "Map screens", () => { void companion.act("/api/run/map"); });
     if (canRun && sendCount && !busy) act("start", `Start changes (${sendCount})`, () => { void startChanges(); });
-    const sc: Command[] = wall.screens.map((s) => ({ id: `s-${s.id}`, label: s.name, hint: `${s.project} › ${s.topic}`, group: "Screens", run: () => openScreen(s.id) }));
+    const sc: Command[] = wall.screens.map((s) => ({ id: `s-${s.id}`, label: s.size === "phone" ? `${s.name} (phone)` : s.name, hint: `${s.project} › ${s.topic}`, group: "Screens", run: () => openScreen(s.id) }));
     return [...a, ...sc];
   };
   const tools: { id: Tool; icon: IconName; label: string; key: string }[] = [
@@ -587,6 +600,35 @@ export function App() {
               {toolButtons}
               <button className="tool" onClick={addPage} aria-label="New page" title="New page (P)"><Icon name="plusSolid" size={16} /></button>
               <button className="tool" onClick={() => setFlows((v) => !v)} aria-pressed={flows} aria-label="Show flows" title="Show flows between screens (F)"><Icon name="forward" size={17} /></button>
+              <button className="tool" onClick={(e) => { const t = e.currentTarget; setSizeMenu((m) => (m ? null : t)); }} aria-expanded={!!sizeMenu} aria-haspopup="dialog"
+                aria-label={`Sizes: ${SIZE_LABEL[sizeView]}`} title={`Sizes: ${SIZE_LABEL[sizeView]}`}><Icon name={sizeView === "desktop" ? "desktop" : "smartphone"} size={17} /></button>
+              {sizeMenu && (
+                <Popover anchor={sizeMenu} label="Sizes" width={232} onClose={() => setSizeMenu(null)}>
+                  <div className="size-menu" role="radiogroup" aria-label="Show">
+                    {(["desktop", "phone", "both"] as SizeView[]).map((v) => (
+                      <button key={v} role="radio" aria-checked={sizeView === v} className="size-option" onClick={() => { setSizeView(v); setSizeMenu(null); requestAnimationFrame(() => canvas.current?.fit()); }}>
+                        <Icon name={v === "desktop" ? "desktop" : "smartphone"} size={15} />{SIZE_LABEL[v]}
+                        {sizeView === v && <Icon name="check" size={14} className="size-check" />}
+                      </button>
+                    ))}
+                    {!wall.sizes?.includes("phone") ? (
+                      <div className="size-note">
+                        <p>{wall.screens.some((s) => s.size === "phone") ? "Phone sizes aren't captured on updates." : "Phone sizes aren't captured yet."} Claude captures every screen again at a phone's width (390 px).</p>
+                        <button className="secondary" disabled={!canRun || !!busy} onClick={async () => {
+                          await fetch("/api/sizes", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: true }) });
+                          setSizeMenu(null); setSizeView("both"); fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {});
+                          void companion.act("/api/run/update");
+                        }}>Capture phone sizes</button>
+                      </div>
+                    ) : (
+                      <button className="size-off" onClick={async () => {
+                        await fetch("/api/sizes", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ phone: false }) });
+                        fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {}); setSizeMenu(null);
+                      }}>Stop capturing phone sizes</button>
+                    )}
+                  </div>
+                </Popover>
+              )}
               <span className="dock-rule" />
               <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
               <button className="tool" onClick={() => setHelp({ instant: false })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="question" size={17} /></button>

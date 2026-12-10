@@ -71,6 +71,9 @@ function plainly(error) {
   return m.split("\n")[0].slice(0, 200);
 }
 
+/** A phone, for phone-size captures: a common width, touch, and a sharp 2x picture. */
+const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+
 export function createWall(dir, { name, projects } = {}) {
   const root = path.resolve(dir);
   for (const d of ["screens", "snaps", "assets"]) fs.mkdirSync(path.join(root, d), { recursive: true });
@@ -81,6 +84,8 @@ export function createWall(dir, { name, projects } = {}) {
   if (name) cfg.name = name;
   if (projects) cfg.projects = projects;
   fs.writeFileSync(cfgFile, JSON.stringify({ name: "Puzo", projects: [], ...cfg }, null, 2));
+  // read again when needed, so a setting changed while the companion runs is picked up
+  const cfgNow = () => { try { return JSON.parse(fs.readFileSync(cfgFile, "utf8")); } catch { return {}; } };
   let seq = 0;
   const next = () => Date.now() * 1000 + (seq++ % 1000);
 
@@ -168,6 +173,7 @@ export function createWall(dir, { name, projects } = {}) {
         caption: o.caption || "", topicCaption: o.topicCaption || "",
         url: o.url || page.url(), meta: o.meta || {},
         w: vp.width, h, dpr, snapshot: o.snapshot !== false, order: o.order ?? next(), at: Date.now(), links,
+        ...(o.size ? { size: o.size, of: o.of } : {}),
       });
     },
     /**
@@ -188,9 +194,13 @@ export function createWall(dir, { name, projects } = {}) {
      * tab, open a dialog, fill a form). A screen that fails is tried once more, then left on the
      * plan with the error as its reason. Returns { captured, failed, skipped }.
      */
-    async captureAll(browser, list, { base = "", concurrency = 4, viewport = { width: 1440, height: 900 }, prepare, settle = 400, timeout = 30000 } = {}) {
-      const items = list.map((o, i) => ({ ...o, id: o.id || idOf(o), order: i + 1 }));
-      const plan = items.map((o) => ({ id: o.id, project: o.project, topic: o.topic, name: o.name, path: o.path || "", status: o.skip ? "skipped" : "planned", reason: o.skip || "", order: o.order }));
+    async captureAll(browser, list, { base = "", concurrency = 4, viewport = { width: 1440, height: 900 }, prepare, settle = 400, timeout = 30000, sizes } = {}) {
+      const desk = list.map((o, i) => ({ ...o, id: o.id || idOf(o), order: i + 1 }));
+      // phone sizes, when the wall asks for them (puzo.json "sizes"): each screen again at a phone's
+      // width, as its own screen beside the desktop one
+      const wantPhone = (sizes ?? cfgNow().sizes ?? []).includes("phone");
+      const items = wantPhone ? [...desk, ...desk.map((o) => ({ ...o, id: `${o.id}p`, of: o.id, size: "phone", order: o.order + 0.5 }))] : desk;
+      const plan = items.map((o) => ({ id: o.id, project: o.project, topic: o.topic, name: o.name, path: o.path || "", status: o.skip ? "skipped" : "planned", reason: o.skip || "", order: o.order, ...(o.size ? { size: o.size } : {}) }));
       writePlan(plan);
       const mark = (id, status, reason = "") => { const e = plan.find((x) => x.id === id); if (e) { e.status = status; e.reason = reason; writePlan(plan); } };
 
@@ -199,9 +209,14 @@ export function createWall(dir, { name, projects } = {}) {
         addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = css; document.head.append(st); });
       }, DEV_OVERLAYS);
       if (prepare) { const p = await context.newPage(); await prepare(p); await p.close(); }
+      // the phone context starts signed in the same way: it takes the desktop one's cookies and storage
+      const phone = wantPhone ? await browser.newContext({ ...PHONE, storageState: await context.storageState() }) : null;
+      if (phone) await phone.addInitScript((css) => {
+        addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = css; document.head.append(st); });
+      }, DEV_OVERLAYS);
 
-      const result = { captured: [], failed: [], skipped: items.filter((o) => o.skip).map((o) => `${o.project} › ${o.topic} › ${o.name}: ${o.skip}`) };
-      const queue = items.filter((o) => !o.skip);
+      const result = { captured: [], failed: [], skipped: desk.filter((o) => o.skip).map((o) => `${o.project} › ${o.topic} › ${o.name}: ${o.skip}`) };
+      const deskQueue = items.filter((o) => !o.skip && !o.size), phoneQueue = items.filter((o) => !o.skip && o.size);
       async function one(page, o) {
         await page.goto(new URL(o.path || "/", base || "http://localhost").href, { waitUntil: "load", timeout });
         // Most pages go quiet within a moment; some (polling) never do, so this gives up at 4s.
@@ -209,11 +224,11 @@ export function createWall(dir, { name, projects } = {}) {
         if (o.setup) { await o.setup(page); await page.__puzoQuiet({ max: 3000 }); }
         await page.evaluate(() => document.fonts.ready);
         await page.waitForTimeout(settle);
-        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order });
+        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order, size: o.size, of: o.of });
       }
       const this_ = this;
-      async function worker() {
-        const page = await context.newPage();
+      async function worker(ctx = context, queue = deskQueue) {
+        const page = await ctx.newPage();
         page.__puzoQuiet = trackRequests(page);
         for (let o = queue.shift(); o; o = queue.shift()) {
           mark(o.id, "capturing");
@@ -221,7 +236,7 @@ export function createWall(dir, { name, projects } = {}) {
           for (let attempt = 0; attempt < 2; attempt++) {
             try { await one(page, o); error = null; break; } catch (e) { error = e; }
           }
-          const where = `${o.project} › ${o.topic} › ${o.name}`;
+          const where = `${o.project} › ${o.topic} › ${o.name}${o.size ? ` (${o.size})` : ""}`;
           if (error) {
             const reason = plainly(error);
             mark(o.id, "failed", reason); result.failed.push(`${where}: ${reason}`);
@@ -233,8 +248,10 @@ export function createWall(dir, { name, projects } = {}) {
         }
         await page.close();
       }
-      await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, deskQueue.length)) }, () => worker()));
+      if (phone && phoneQueue.length) await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, phoneQueue.length)) }, () => worker(phone, phoneQueue)));
       await context.close();
+      await phone?.close();
       console.log(`\n${result.captured.length} captured, ${result.failed.length} failed, ${result.skipped.length} skipped`);
       for (const f of result.skipped) console.log(`skipped  ${f}`);
       return result;

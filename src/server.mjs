@@ -31,7 +31,7 @@ export function loadWall(dir) {
     .filter((e) => e && e.project && e.topic && e.name)
     .map((e, i) => ({ ...e, id: e.id || idOf(e), order: e.order ?? i + 1 }))
     .filter((e) => !have.has(e.id) && e.status !== "done")
-    .map((e) => ({ id: e.id, project: e.project, topic: e.topic, name: e.name, caption: "", topicCaption: "", url: e.path || "", meta: {}, w: 1440, h: 900, dpr: 1, snapshot: false, order: e.order, status: e.status || "planned", reason: e.reason || "" }));
+    .map((e) => ({ id: e.id, project: e.project, topic: e.topic, name: e.name, caption: "", topicCaption: "", url: e.path || "", meta: {}, w: e.size === "phone" ? 390 : 1440, h: e.size === "phone" ? 844 : 900, dpr: 1, snapshot: false, order: e.order, status: e.status || "planned", reason: e.reason || "", ...(e.size ? { size: e.size } : {}) }));
   const order = [...(cfg.projects || [])];
   for (const s of [...screens, ...planned]) if (!order.includes(s.project)) order.push(s.project);
   // how far the plan has got, for the board's progress line
@@ -43,7 +43,9 @@ export function loadWall(dir) {
     // nothing is being captured yet: the list is still being worked out
     started: all.some((e) => e.status && e.status !== "planned"),
   } : null;
-  return { name: cfg.name || path.basename(dir), dir, projects: order, screens, planned, progress };
+  // the sizes captured: desktop always, phone when asked for
+  const sizes = ["desktop", ...(Array.isArray(cfg.sizes) && cfg.sizes.includes("phone") ? ["phone"] : [])];
+  return { name: cfg.name || path.basename(dir), dir, projects: order, screens, planned, progress, sizes };
 }
 
 const LOCAL = /^(localhost|127\.0\.0\.1)$/;
@@ -142,6 +144,14 @@ export function serve(dir, port, opts = {}) {
         const data = JSON.parse((await body(req)).toString() || "{}");
         fs.writeFileSync(suggestionsFile, JSON.stringify(data && typeof data === "object" ? data : {}, null, 1));
         return send(res, 200, { ok: true });
+      }
+      // which sizes the next capture takes: { phone: true } adds phone sizes
+      if (p === "/api/sizes" && req.method === "PUT") {
+        const { phone } = JSON.parse((await body(req)).toString() || "{}");
+        const file = path.join(dir, "puzo.json"), cfg = readJSON(file, {});
+        cfg.sizes = phone ? ["desktop", "phone"] : ["desktop"];
+        fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+        return send(res, 200, { sizes: cfg.sizes });
       }
       const pagesFile = path.join(dir, "pages.json");
       if (p === "/api/pages" && req.method === "GET") return send(res, 200, readJSON(pagesFile, []));

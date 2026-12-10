@@ -61,7 +61,7 @@ export function ScreenList({ projects, query, onQuery, searchRef, searchSlot, ac
                     <button key={s.id} className="tree-row" aria-current={s.id === active ? "true" : undefined} data-picked={s.id === picked || undefined}
                       onClick={() => onOpen(s.id)} onDoubleClick={() => s.snapshot && onApp(s.id)} title="Click to zoom · double-click to open in the app">
                       <Icon name="hash" size={14} />
-                      <span>{s.name}</span>
+                      <span>{s.name}</span>{s.size === "phone" && <span className="size-tag">Phone</span>}
                       {n > 0 && <span className="count" title={`${n} open change${n === 1 ? "" : "s"}`}>{n}</span>}
                       {s.id === picked && <kbd className="tree-enter" aria-hidden>↵</kbd>}
                     </button>
