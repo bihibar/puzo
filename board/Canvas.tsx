@@ -52,10 +52,14 @@ type Props = {
   onProposed?: (id: string) => void;
   /** before and after: these screens show their "after" image from the last run instead */
   afterView?: { base: string; ids: Set<string> } | null;
+  /** draw the flow: an arrow from each link on a screen to the screen it opens */
+  flows?: boolean;
+  /** extra arrows, from a screen to a new page that should be linked from it */
+  extraLinks?: { from: string; to: string }[];
   ref?: Ref<CanvasHandle>;
 };
 
-export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, ref }: Props) {
+export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer, onFrame, onPick, onPin, onApp, onSpacing, onPageNote, onProposed, afterView, flows = false, extraLinks = [], ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const ruleX = useRef<HTMLCanvasElement>(null), ruleY = useRef<HTMLCanvasElement>(null);
@@ -334,6 +338,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
         )}
         <Outline lay={lay} target={hover} kind="hover" rev={rev} />
         <Outline lay={lay} target={selected} kind="selected" rev={rev} />
+        {flows && <Flows lay={lay} extra={extraLinks} />}
         {pins.filter((p) => p.scope === "section").map((p) => {
           const f = lay.byId.get(p.screenId);
           if (!f) return null;
@@ -480,5 +485,63 @@ function Placeholder({ f, idx, onOpen }: { f: Frame; idx: number; onOpen: () => 
         )}
       </div>
     </div>
+  );
+}
+
+const pathOf = (u: string) => { try { return new URL(u, "http://x").pathname; } catch { return u; } };
+
+/**
+ * The flow between screens: from each link on a screen (where it sits) to the screen it opens,
+ * and from a screen to the new pages it should link to. One arrow per pair of screens.
+ */
+function Flows({ lay, extra }: { lay: Layout; extra: { from: string; to: string }[] }) {
+  const edges = useMemo(() => {
+    const byPath = new Map<string, Frame>();
+    // the first screen at an address stands for it (later ones are usually states of it, or redirects)
+    for (const f of lay.frames) if (f.s.url && !f.s.status?.match(/planned|capturing|failed|skipped/) && !byPath.has(pathOf(f.s.url))) byPath.set(pathOf(f.s.url), f);
+    const out: { key: string; d: string; dashed: boolean; sx: number; sy: number }[] = [];
+    const seen = new Set<string>();
+    const curve = (sx: number, sy: number, t: Frame) => {
+      // a screen below (or above) in the same column: come in from the top (or bottom) edge
+      if (sx > t.x - 240 && sx < t.x + t.w + 240 && (t.y > sy || t.y + t.h < sy)) {
+        const down = t.y > sy, ex = t.x + t.w / 2, ey = down ? t.y : t.y + t.h;
+        const dy = Math.max(160, Math.abs(ey - sy) / 2) * (down ? 1 : -1);
+        return `M${sx},${sy} C${sx},${sy + dy} ${ex},${ey - dy} ${ex},${ey}`;
+      }
+      const right = t.x >= sx;
+      const ex = right ? t.x : t.x + t.w, ey = t.y + Math.min(90, t.h / 2);
+      const dx = Math.max(160, Math.abs(ex - sx) / 2) * (right ? 1 : -1);
+      return `M${sx},${sy} C${sx + dx},${sy} ${ex - dx},${ey} ${ex},${ey}`;
+    };
+    for (const f of lay.frames) for (const l of f.s.links ?? []) {
+      const t = byPath.get(l.to);
+      if (!t || t === f || seen.has(`${f.s.id}>${t.s.id}`)) continue;
+      seen.add(`${f.s.id}>${t.s.id}`);
+      const sx = f.x + Math.min(l.x + l.w, f.w), sy = f.y + Math.min(l.y + l.h / 2, f.h);
+      out.push({ key: `${f.s.id}>${t.s.id}`, d: curve(sx, sy, t), dashed: false, sx, sy });
+    }
+    for (const e of extra) {
+      const f = lay.byId.get(e.from), t = lay.byId.get(e.to);
+      if (!f || !t || seen.has(`${f.s.id}>${t.s.id}`)) continue;
+      const sx = f.x + f.w, sy = f.y + Math.min(120, f.h / 2);
+      out.push({ key: `x${f.s.id}>${t.s.id}`, d: curve(sx, sy, t), dashed: true, sx, sy });
+    }
+    return out;
+  }, [lay, extra]);
+  if (!edges.length) return null;
+  return (
+    <svg className="flows" width={lay.w} height={lay.h} aria-hidden>
+      <defs>
+        <marker id="flow-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" markerUnits="strokeWidth" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" />
+        </marker>
+      </defs>
+      {edges.map((e) => (
+        <g key={e.key} data-dashed={e.dashed || undefined}>
+          <path d={e.d} markerEnd="url(#flow-head)" />
+          <circle cx={e.sx} cy={e.sy} />
+        </g>
+      ))}
+    </svg>
   );
 }

@@ -64,6 +64,9 @@ export function App() {
   const [newPages, setNewPages] = useState<NewPage[]>([]);
   // items left out of the next prompt or run, by id (notes, style changes, tokens, new pages)
   const [skip, setSkip] = useState<Set<string>>(new Set());
+  // the flow between screens, drawn as arrows (F)
+  const [flows, setFlows] = useState(() => localStorage.getItem("puzo.flows") === "1");
+  useEffect(() => { localStorage.setItem("puzo.flows", flows ? "1" : "0"); }, [flows]);
   const [editingPage, setEditingPage] = useState<{ page: NewPage; fresh: boolean } | null>(null);
   useEffect(() => { fetch("/api/pages").then((r) => (r.ok ? r.json() : [])).then((l) => setNewPages(Array.isArray(l) ? l : [])).catch(() => {}); }, []);
   const savePages = useCallback((list: NewPage[]) => {
@@ -369,6 +372,7 @@ export function App() {
       else if (k === "h" && page === "screens") setTool("hand");
       else if (k === "r" && page === "screens") setTool("ruler");
       else if (k === "p" && page === "screens") addPage();
+      else if (k === "f" && page === "screens") setFlows((v) => !v);
       // walk the tree the way Figma does: Enter goes in, Shift+Enter goes out, Tab goes to the next sibling
       else if (selected?.el.isConnected && (e.key === "Enter" || e.key === "Tab")) {
         const el = selected.el;
@@ -472,7 +476,7 @@ export function App() {
   const topics = [...new Set(wall.screens.map((s) => `${s.project} › ${s.topic}`))];
   const composer = editingPage ? {
     screenId: editingPage.page.id, box: { x: 120, y: 120, width: 600, height: 0 },
-    node: <NewPageCard key={editingPage.page.id} page={editingPage.page} topics={topics}
+    node: <NewPageCard key={editingPage.page.id} page={editingPage.page} topics={topics} screens={wall.screens.map((s) => ({ id: s.id, name: `${s.topic} › ${s.name}` }))}
       onSave={(p) => { savePages(editingPage.fresh ? [...newPages, p] : newPages.map((x) => (x.id === p.id ? p : x))); setEditingPage(null); setTab("changes"); }}
       onCancel={() => setEditingPage(null)}
       onDelete={editingPage.fresh ? undefined : () => { const gone = editingPage.page; savePages(newPages.filter((x) => x.id !== gone.id)); setEditingPage(null); say(`Deleted the new page “${gone.name}”`, () => savePages([...newPages])); }} />,
@@ -512,11 +516,13 @@ export function App() {
             <Canvas ref={canvas} lay={lay} pins={pins} query={query} tool={tool} boost={tokenCount > 0} rev={rev}
               selected={selected} composer={composer} onFrame={onCanvasFrame} onPick={onPick} onApp={openApp} onSpacing={setSpacing}
               onPageNote={notePage} onProposed={editPage} afterView={afterView}
+              flows={flows} extraLinks={pendingPages.filter((p) => p.from).map((p) => ({ from: p.from!, to: p.id }))}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
             <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
               {panelButtons}
               {toolButtons}
               <button className="tool" onClick={addPage} aria-label="New page" title="New page (P)"><Icon name="plusSolid" size={16} /></button>
+              <button className="tool" onClick={() => setFlows((v) => !v)} aria-pressed={flows} aria-label="Show flows" title="Show flows between screens (F)"><Icon name="forward" size={17} /></button>
               <span className="dock-rule" />
               <button className="tool" onClick={() => canvas.current?.fit()} aria-label="Fit everything" title="Fit everything (0)"><Icon name="fitSolid" size={16} /></button>
               <button className="tool" onClick={() => setHelp({ instant: false })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="question" size={17} /></button>

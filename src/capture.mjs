@@ -138,6 +138,21 @@ export function createWall(dir, { name, projects } = {}) {
         h = await expand(page);
         if (h !== vp.height) { await page.setViewportSize({ width: vp.width, height: h }); await settled(page, o.settle); }
       }
+      // where this screen leads: its links to other pages of the same app, and where they sit,
+      // so the board can draw the flow between screens
+      const links = await page.evaluate(() => {
+        const seen = new Set(), out = [];
+        for (const a of document.querySelectorAll("a[href]")) {
+          let u; try { u = new URL(a.getAttribute("href"), location.href); } catch { continue; }
+          if (u.origin !== location.origin || u.pathname === location.pathname) continue;
+          const r = a.getBoundingClientRect();
+          if (r.width < 4 || r.height < 4 || seen.has(u.pathname)) continue;
+          seen.add(u.pathname);
+          out.push({ to: u.pathname, x: Math.round(r.left), y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height), text: (a.innerText || a.getAttribute("aria-label") || "").trim().slice(0, 60) });
+          if (out.length >= 60) break;
+        }
+        return out;
+      }).catch(() => []);
       try {
         await page.screenshot({ path: path.join(root, "screens", `${id}.png`) });
         // the whole frame at 1x, and a small copy the wall can show hundreds of at once
@@ -152,7 +167,7 @@ export function createWall(dir, { name, projects } = {}) {
         id, project: o.project, topic: o.topic, name: o.name,
         caption: o.caption || "", topicCaption: o.topicCaption || "",
         url: o.url || page.url(), meta: o.meta || {},
-        w: vp.width, h, dpr, snapshot: o.snapshot !== false, order: o.order ?? next(), at: Date.now(),
+        w: vp.width, h, dpr, snapshot: o.snapshot !== false, order: o.order ?? next(), at: Date.now(), links,
       });
     },
     /**

@@ -816,3 +816,11 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .run-compare .seg { padding: 2px; border-radius: 8px; }
 .run-compare .seg button { height: 24px; padding: 0 10px; font-size: 12px; }
 .frame-after { position: absolute; z-index: 2; top: calc(8px / var(--z)); right: calc(8px / var(--z)); padding: calc(2px / var(--z)) calc(8px / var(--z)); border-radius: 999px; background: #1a7f4b; color: #fff; font-size: calc(11px / var(--z)); font-weight: 600; }
+
+/* the flow between screens */
+.flows { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; pointer-events: none; }
+.flows path { fill: none; stroke: color-mix(in oklch, var(--accent) 70%, transparent); stroke-width: calc(1.6px / var(--z)); }
+.flows marker path { fill: color-mix(in oklch, var(--accent) 85%, transparent); stroke: none; }
+.flows circle { r: calc(3.5px / var(--z)); fill: var(--accent); }
+.flows g[data-dashed] path { stroke-dasharray: calc(6px / var(--z)) calc(5px / var(--z)); }
+.page-select { width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--sunken); color: var(--ink); font: inherit; font-size: 12.5px; }

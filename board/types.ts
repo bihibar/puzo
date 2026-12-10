@@ -17,6 +17,8 @@ export type Screen = {
   /** Only on a screen that is on the plan but not captured (yet): see Wall.planned. "proposed" is a
    *  new page someone added on the board, which doesn't exist in the app yet (see NewPage). */
   status?: "planned" | "capturing" | "failed" | "skipped" | "proposed";
+  /** links on the screen to other pages of the app (pathname), and where they sit, in CSS px */
+  links?: { to: string; x: number; y: number; w: number; h: number; text: string }[];
   reason?: string;
 };
 
@@ -58,6 +60,8 @@ export type NewPage = {
   path: string;
   /** what's on it, what it's for, and where it's reached from */
   description: string;
+  /** the screen that links to it, for the flow and for the agent */
+  from?: string;
   createdAt: number;
   status?: "pending" | "resolved";
 };

@@ -183,6 +183,8 @@ export function renderPrompt(wall: Wall, list: ScreenEntries[], tweaks: Tweaks, 
       L.push(`**P.${k + 1}** New page: ${p.name}`);
       for (const line of clean(p.description) ? p.description.trim().split(/\n+/) : []) L.push(`> ${line.trim()}`);
       if (p.path) L.push(`- Address: \`${p.path}\``);
+      const from = p.from ? wall.screens.find((s) => s.id === p.from) : null;
+      if (from) L.push(`- Linked from: ${from.project} › ${from.topic} › ${from.name}${from.url ? ` (${from.url})` : ""}. Add a link to it there, where it fits.`);
       L.push(`- Goes with: ${p.project} › ${p.topic}${near.length ? ` (next to ${near.slice(0, 4).join(", ")})` : ""}`);
       L.push("");
     });
