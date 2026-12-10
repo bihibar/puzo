@@ -114,6 +114,7 @@ export function serve(dir, port, opts = {}) {
           if (p === "/api/run") return send(res, 200, { run: runner.startChanges(JSON.parse((await body(req)).toString() || "{}")) });
           if (p === "/api/run/map") return send(res, 200, { run: runner.startMap() });
           if (p === "/api/run/update") return send(res, 200, { run: runner.startMap({ update: true }) });
+          if (p === "/api/run/review") return send(res, 200, { run: runner.startReview(JSON.parse((await body(req)).toString() || "{}")) });
           if (p === "/api/run/cancel") return send(res, 200, { run: runner.cancel() });
           if (p === "/api/run/pr") return send(res, 200, { run: runner.openPullRequest() });
           if (p === "/api/run/dismiss") return send(res, 200, { run: await runner.dismiss() });
@@ -134,6 +135,14 @@ export function serve(dir, port, opts = {}) {
       }
       if (p === "/api/notes" && req.method === "GET") return send(res, 200, readJSON(notesFile, {}));
       // pages that don't exist yet: proposed on the board, built by an agent
+      // what a review suggested, per screen, until accepted (as notes) or dismissed
+      const suggestionsFile = path.join(dir, "suggestions.json");
+      if (p === "/api/suggestions" && req.method === "GET") return send(res, 200, readJSON(suggestionsFile, {}));
+      if (p === "/api/suggestions" && req.method === "PUT") {
+        const data = JSON.parse((await body(req)).toString() || "{}");
+        fs.writeFileSync(suggestionsFile, JSON.stringify(data && typeof data === "object" ? data : {}, null, 1));
+        return send(res, 200, { ok: true });
+      }
       const pagesFile = path.join(dir, "pages.json");
       if (p === "/api/pages" && req.method === "GET") return send(res, 200, readJSON(pagesFile, []));
       if (p === "/api/pages" && req.method === "PUT") {

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sh } from "./repo.mjs";
-import { mapPrompt, updatePrompt } from "./prompts.mjs";
+import { mapPrompt, reviewPrompt, updatePrompt } from "./prompts.mjs";
 import { checkUpdates, mappedFile, resetUpdates, uiState } from "./updates.mjs";
 import { draftPlan } from "./routes.mjs";
 
@@ -280,6 +280,40 @@ If the app can't be started here, skip this and say so in one line after the rep
       busy = true;
       const shots = Array.isArray(screens) ? screens.filter((s) => s && s.project && s.topic && s.name && typeof s.path === "string").slice(0, 60).map((s) => ({ project: String(s.project), topic: String(s.topic), name: String(s.name), path: String(s.path) })) : [];
       changes(String(prompt), shots).catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
+      return view();
+    },
+
+    /** Claude looks at one captured screen and suggests changes; they land in suggestions.json. */
+    startReview({ screenId }) {
+      const sfile = path.join(wallDir, "screens", `${String(screenId || "").replace(/[^\w-]/g, "")}.json`);
+      if (!fs.existsSync(sfile)) throw new RunError(404, "That screen isn't on the canvas.");
+      const screen = JSON.parse(fs.readFileSync(sfile, "utf8"));
+      begin("review", `Review ${first(screen.name, 80)}`);
+      run.screenId = screen.id;
+      busy = true;
+      (async () => {
+        const snap = path.join(wallDir, "snaps", `${screen.id}.html`);
+        note(`Claude is looking at ${screen.name}`);
+        const model = process.env.PUZO_MAP_MODEL || "sonnet";
+        const out = await launch(repo.root, reviewPrompt({ screen, png: path.join(wallDir, "screens", `${screen.id}.png`), snap: fs.existsSync(snap) ? snap : null }), ["Read", "Glob", "Grep"], ["--model", model, "--add-dir", wallDir]);
+        if (run.status === "cancelled") return;
+        if (out.code !== 0 || run.failedInside) return end("failed", first(run.report || lastLine(out.err) || `Claude Code stopped with code ${out.code}`, 400));
+        let list = [];
+        try { list = JSON.parse((run.report.match(/```(?:json)?\s*([\s\S]*?)```/) ?? [null, run.report])[1]); } catch { /* not JSON */ }
+        list = (Array.isArray(list) ? list : []).filter((x) => x && typeof x.comment === "string" && x.comment.trim()).slice(0, 12).map((x, i) => ({
+          id: `s${Date.now().toString(36)}${i}`, selector: typeof x.selector === "string" ? x.selector.slice(0, 400) : "",
+          element: typeof x.element === "string" ? x.element.slice(0, 120) : "", comment: x.comment.trim().slice(0, 600),
+          severity: ["high", "medium", "low"].includes(x.severity) ? x.severity : "medium",
+        }));
+        if (!list.length) return end("failed", "Claude's review didn't come back in a form Puzo could read. Try again.");
+        const file = path.join(wallDir, "suggestions.json");
+        let all = {}; try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* first review */ }
+        all[screen.id] = list;
+        fs.writeFileSync(file, JSON.stringify(all, null, 1));
+        run.suggestions = list.length;
+        note(`${list.length} suggestion${list.length === 1 ? "" : "s"} for ${screen.name}`);
+        end("done");
+      })().catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
       return view();
     },
 

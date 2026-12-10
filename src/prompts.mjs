@@ -130,3 +130,33 @@ ${newPages.map((p) => `- ${p.name}: \`${p.path}\``).join("\n")}` : "No new route
 Reply with the screens added, the screens removed, and each screen that failed or was skipped with the reason.
 `;
 }
+
+/**
+ * Asks Claude Code to review one captured screen and suggest what to change. It reads only:
+ * the screenshot and the captured HTML. Each suggestion names an element by a CSS selector that
+ * works on the captured HTML, so the board can pin it.
+ */
+export function reviewPrompt({ screen, png, snap }) {
+  return `# Review one screen for Puzo
+
+Look at this screen of a web app and suggest what would make it better for the people using it. Read only: don't change any files.
+
+- Screen: ${screen.project} › ${screen.topic} › ${screen.name}${screen.url ? ` (${screen.url})` : ""}
+- Screenshot: ${png}
+${snap ? `- Captured HTML: ${snap}\n` : ""}
+Look at the screenshot first, then the HTML to find the elements. Judge it on what the screen is for: is the main action obvious, is the text clear and specific, is related content grouped, is anything hard to read, cramped, misaligned, too small to tap, or inconsistent with the rest of the screen, and is anything a person would need missing.
+
+Make at most 8 suggestions, the ones that matter most. Each one is a change someone could make, written as an instruction ("Make the Save button the only filled button"), not a comment on taste. Skip anything you're unsure of.
+
+Reply with only a JSON block, no other text:
+
+\`\`\`json
+[
+  { "selector": "CSS selector that matches the element in the captured HTML, or \\"\\" for the whole screen",
+    "element": "how a person would name it, e.g. button \\"Save\\"",
+    "comment": "the change to make, in one or two sentences",
+    "severity": "high | medium | low" }
+]
+\`\`\`
+`;
+}

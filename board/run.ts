@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // A wall opened on its own with `puzo open` has no repository, so `canRun` is false there.
 
 export type Run = {
-  id: string; kind: "changes" | "map"; label: string;
+  id: string; kind: "changes" | "map" | "review"; label: string;
+  /** a review: the screen it looked at, and how many suggestions it made */
+  screenId?: string; suggestions?: number;
   status: "running" | "done" | "failed" | "cancelled";
   startedAt: number; endedAt?: number;
   activity: { at: number; text: string }[];

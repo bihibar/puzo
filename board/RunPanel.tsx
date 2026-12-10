@@ -24,10 +24,11 @@ export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onCle
   const running = run.status === "running";
   const changed = run.kind === "changes" && run.status === "done" && run.files.length > 0;
   const title =
-    running ? (run.kind === "map" ? "Claude is mapping your screens" : "Claude is making your changes")
+    running ? (run.kind === "map" ? "Claude is mapping your screens" : run.kind === "review" ? `Claude is ${run.label.replace(/^Review/, "reviewing")}` : "Claude is making your changes")
     : run.status === "cancelled" ? "Stopped"
     : run.status === "failed" ? "Claude couldn't finish"
     : run.kind === "map" ? `${plural(run.screens ?? 0, "screen")} captured`
+    : run.kind === "review" ? `${plural(run.suggestions ?? 0, "suggestion")} for ${run.label.replace(/^Review /, "")}`
     : changed ? "Your changes are ready" : "Nothing needed changing";
   const lines = run.activity.slice(running ? -3 : -1);
 

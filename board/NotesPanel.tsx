@@ -10,8 +10,9 @@ export type Resolved = { s: Screen; n: Note };
 /** Everything that will go into the prompt: token changes first, then each screen's notes and style
  *  changes. A resolved note is done: it leaves the prompt and waits under Resolved. */
 export type Result = { status: string; where: string; note: string };
+export type Suggestion = { id: string; selector: string; element: string; comment: string; severity: "high" | "medium" | "low" };
 
-export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, onToggle, results, onOpenPage, onDeletePage, onCopyScreen, onOpen, onDeleteNote, onResolve, onDeleteTweak, onResetToken, onTokens }: {
+export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, onToggle, results, suggestions, onAccept, onDismissSuggestion, onOpenPage, onDeletePage, onCopyScreen, onOpen, onDeleteNote, onResolve, onDeleteTweak, onResetToken, onTokens }: {
   list: ScreenEntries[]; resolved: Resolved[]; tweaks: Tweaks;
   /** pages to build, added on the canvas */
   newPages: NewPage[]; onOpenPage: (id: string) => void; onDeletePage: (id: string) => void;
@@ -19,6 +20,9 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, on
   skip: Set<string>; onToggle: (id: string | null) => void;
   /** what the last run says it did with each item, by id */
   results: Record<string, Result>;
+  /** what Claude's reviews suggested, per screen */
+  suggestions: { s: Screen; items: Suggestion[] }[];
+  onAccept: (screenId: string, s: Suggestion) => void; onDismissSuggestion: (screenId: string, id: string) => void;
   /** the Changes tab is the one showing, so the demo in the empty state may play */
   visible: boolean;
   onCopyScreen: (screenId: string) => Promise<string>;
@@ -42,7 +46,31 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, on
   const sending = total - skip.size;
   const showDone = tab === "resolved" && resolved.length > 0;
 
-  if (total === 0 && !resolved.length) return (
+  const review = suggestions.length > 0 && (
+    <section className="suggestions" aria-label="Suggestions from Claude's review">
+      {suggestions.map(({ s, items }) => (
+        <div key={s.id} className="suggestion-group">
+          <h3>Suggestions for {s.name}</h3>
+          <ol>
+            {items.map((x) => (
+              <li key={x.id} className="suggestion" data-severity={x.severity}>
+                <span className="suggestion-body">
+                  <span className="note-text">{x.comment}</span>
+                  {x.element && <span className="note-el">{x.element}</span>}
+                </span>
+                <span className="suggestion-actions">
+                  <button className="secondary" onClick={() => onAccept(s.id, x)}>Accept</button>
+                  <button className="icon-button small" onClick={() => onDismissSuggestion(s.id, x.id)} aria-label="Dismiss this suggestion" title="Dismiss"><Icon name="x" size={14} /></button>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </section>
+  );
+
+  if (total === 0 && !resolved.length && !review) return (
     <div className="how-empty">
       {visible && <HowItWorks />}
       <ol className="empty-steps">
@@ -55,6 +83,7 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, on
 
   return (
     <>
+      {review}
       {resolved.length > 0 && (
         <div className="subtabs" role="tablist" aria-label="Show">
           <button role="tab" aria-selected={!showDone} onClick={() => setTab("open")}>Open<span>{total}</span></button>

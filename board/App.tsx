@@ -7,7 +7,7 @@ import { Inspector } from "./Inspector";
 import { NoteComposer, type Scope } from "./NoteComposer";
 import { NewPageCard } from "./NewPageCard";
 import { describe, noteFor, pageNote } from "./notes";
-import { NotesPanel, type Resolved } from "./NotesPanel";
+import { NotesPanel, type Resolved, type Suggestion } from "./NotesPanel";
 import { Shortcuts } from "./Shortcuts";
 import { Toast, type ToastMsg } from "./Toast";
 import { ScreenList } from "./ScreenList";
@@ -64,6 +64,14 @@ export function App() {
   const [newPages, setNewPages] = useState<NewPage[]>([]);
   // items left out of the next prompt or run, by id (notes, style changes, tokens, new pages)
   const [skip, setSkip] = useState<Set<string>>(new Set());
+  // what Claude's screen reviews suggested, per screen, until accepted or dismissed
+  const [suggestions, setSuggestions] = useState<Record<string, Suggestion[]>>({});
+  const loadSuggestions = useCallback(() => { fetch("/api/suggestions").then((r) => (r.ok ? r.json() : {})).then(setSuggestions).catch(() => {}); }, []);
+  useEffect(loadSuggestions, [loadSuggestions]);
+  const saveSuggestions = useCallback((next: Record<string, Suggestion[]>) => {
+    setSuggestions(next);
+    fetch("/api/suggestions", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }).catch(() => {});
+  }, []);
   // the flow between screens, drawn as arrows (F)
   const [flows, setFlows] = useState(() => localStorage.getItem("puzo.flows") === "1");
   useEffect(() => { localStorage.setItem("puzo.flows", flows ? "1" : "0"); }, [flows]);
@@ -104,7 +112,10 @@ export function App() {
   }, []);
   // Claude Code on this machine, when Puzo was started inside a repository. A finished
   // mapping run has filled the wall, so load it again.
-  const companion = useCompanion((r) => { if (r.kind === "map") fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {}); });
+  const companion = useCompanion((r) => {
+    if (r.kind === "map") fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {});
+    if (r.kind === "review") { loadSuggestions(); if (r.status === "done") setTab("changes"); }
+  });
   const [starting, setStarting] = useState(false);
   // before and after: show the changed screens as the last run left them
   const [showAfter, setShowAfter] = useState(false);
@@ -328,6 +339,17 @@ export function App() {
     savePages(newPages.map((p) => (ok(p.id) ? { ...p, status: "resolved" as const } : p)));
     say(`Cleared ${Object.keys(runResults).filter(ok).length} done`);
   }, [runResults, updateTweaks, savePages, newPages, say]);
+  // a suggestion becomes a note: on its element when the screen is open and the selector finds it,
+  // otherwise on the whole page, naming the element
+  const acceptSuggestion = useCallback((screenId: string, sug: Suggestion) => {
+    const screen = wall?.screens.find((s) => s.id === screenId);
+    if (!screen) return;
+    let el: Element | null = null;
+    for (const { screenId: sid, doc } of docs.current.values()) if (sid === screenId && sug.selector) { try { el = doc.querySelector(sug.selector); } catch { /* not a valid selector */ } if (el) break; }
+    const list = notes[screenId] ?? [];
+    changeNotes(screenId, [...list, el ? noteFor(el, sug.comment) : pageNote(screen, sug.element ? `${sug.element}: ${sug.comment}` : sug.comment)]);
+    saveSuggestions({ ...suggestions, [screenId]: (suggestions[screenId] ?? []).filter((x) => x.id !== sug.id) });
+  }, [wall, notes, changeNotes, suggestions, saveSuggestions]);
   const notePage = useCallback((screenId: string) => {
     const s = wall?.screens.find((x) => x.id === screenId);
     if (!s) return;
@@ -418,6 +440,8 @@ export function App() {
   const copy = async () => (await buildPrompt(wall, sendNotes, sendTweaks, tokens, undefined, sendPages)).text;
   const copyScreen = async (id: string) => (await buildPrompt(wall, notes, tweaks, tokens, id)).text;
   const canRun = !!companion.status?.canRun;
+  // the screen a review would look at: the one selected on, or the one last opened
+  const reviewTarget = wall.screens.find((s) => s.id === (selected?.screenId ?? focused)) ?? null;
   const busy = starting || companion.run?.status === "running";
   const startChanges = async () => {
     if (busy || !sendCount) return;
@@ -580,12 +604,19 @@ export function App() {
               <span className="empty-mark"><Icon name="select" size={20} className="flip" /></span>
               <p>{wall.screens.length ? "Select an element on a screen to change its styles." : "Styles show up here once there are screens."}</p>
               {wall.screens.length > 0 && <p className="empty-keys"><kbd>V</kbd> Select <kbd>C</kbd> Comment <kbd>R</kbd> Measure</p>}
+              {canRun && reviewTarget && (
+                <button className="secondary review-button" disabled={!!busy} onClick={() => companion.act("/api/run/review", { screenId: reviewTarget.id })}>
+                  Review “{reviewTarget.name}” with Claude
+                </button>
+              )}
             </div>
           )}
         </div>
         <div className="side-body" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={tab !== "changes"}>
           <NotesPanel list={list} resolved={resolved} tweaks={tweaks} visible={tab === "changes"} onCopyScreen={copyScreen}
             newPages={pendingPages} onOpenPage={(id) => { openScreen(id); editPage(id); }}
+            suggestions={wall.screens.filter((s) => suggestions[s.id]?.length).map((s) => ({ s, items: suggestions[s.id] }))}
+            onAccept={acceptSuggestion} onDismissSuggestion={(sid, id) => saveSuggestions({ ...suggestions, [sid]: (suggestions[sid] ?? []).filter((x) => x.id !== id) })}
             skip={skip} results={runResults}
             onToggle={(id) => setSkip((sk) => { if (id === null) return sk.size ? new Set() : new Set([...list.flatMap((e) => e.items.map((it) => (it.kind === "note" ? it.n.id : it.t.id))), ...Object.keys(tweaks.tokens), ...pendingPages.map((p) => p.id)]); const n = new Set(sk); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             onDeletePage={(id) => { const gone = newPages.find((p) => p.id === id); savePages(newPages.filter((p) => p.id !== id)); if (gone) say(`Deleted the new page “${gone.name}”`, () => savePages([...newPages])); }}
