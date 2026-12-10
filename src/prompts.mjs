@@ -63,7 +63,7 @@ await wall.captureAll(browser, screens, {
 await browser.close();
 \`\`\`
 
-Run it with \`node .puzo/capture.mjs\`. It prints \`captured\`, \`failed\` and \`skipped\` lines. Fix only what failed (usually a \`setup\` step or a path) and run it again; screens already captured are simply captured again, which is fine. If the same screen fails three times, mark it \`skip\` with the reason and move on.
+Run it with \`node .puzo/capture.mjs\`. It prints \`captured\`, \`empty\`, \`failed\` and \`skipped\` lines. An \`empty\` screen loaded but showed nothing for 10 seconds: usually the app's API or backend isn't running, or the page needs sign-in or data. Start what it needs, or give it a \`setup\` that waits for its content, and capture it again. Fix only what failed or came out empty (usually a \`setup\` step or a path) and run it again; screens already captured are simply captured again, which is fine. If the same screen fails three times, mark it \`skip\` with the reason and move on.
 
 ## Signing in
 

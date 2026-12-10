@@ -444,6 +444,7 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
     <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} data-fresh={fresh || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h, "--fw": f.w } as CSSProperties}>
       <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom (with the comment tool: comment on the whole page) · double-click to open in the app">
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{f.s.size === "phone" && <span className="frame-n">Phone</span>}{n > 0 && <span className="frame-n">{n} open</span>}
+        {f.s.empty && !after && <span className="frame-stale" title="Nothing showed on this page when it was captured: it was still loading, or the API or backend it needs wasn't running. Start it and update the canvas.">Didn't load</span>}
         {stale && !after && <span className="frame-stale" title="Its code changed since this screen was captured. Update the canvas to see it as it is now.">Changed</span>}
       </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>

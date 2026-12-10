@@ -43,6 +43,45 @@ async function settled(page, ms = 150) {
  * poll; this ends as soon as the page is actually quiet. Long-lived connections (websockets,
  * event streams, dev-server reloads) don't count, since they never finish.
  */
+/**
+ * Waits until the page shows something (text, an image, an icon) and its entrance animations
+ * have finished: a page still fetching its data, behind a top progress bar, or fading in is
+ * otherwise photographed blank. Gives up after `max` ms. Returns true when the page showed
+ * something.
+ */
+async function waitForContent(page, max = 10000) {
+  const until = Date.now() + max;
+  for (;;) {
+    const shown = await page.evaluate(() => {
+      const visible = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return false;
+        return typeof el.checkVisibility === "function" ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true;
+      };
+      let checked = 0;
+      for (const el of document.body?.querySelectorAll("img, svg, video, canvas, input, button, a, h1, h2, h3, p, span, div, li, td, label") ?? []) {
+        if (++checked > 4000) return true;
+        const media = /^(IMG|svg|VIDEO|CANVAS|INPUT)$/.test(el.tagName);
+        const text = !media && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if ((media || text) && visible(el)) return true;
+      }
+      return false;
+    }).catch(() => true);
+    if (shown) break;
+    if (Date.now() > until) return false;
+    await page.waitForTimeout(250);
+  }
+  // let entrance animations (a fade-in, a slide) finish, but not ones that loop forever
+  await page.evaluate((left) => {
+    const ending = document.getAnimations().filter((a) => {
+      const t = a.effect?.getComputedTiming?.();
+      return a.playState === "running" && t && Number.isFinite(t.endTime) && t.endTime < 5000;
+    });
+    return Promise.race([Promise.all(ending.map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, Math.min(left, 3000)))]);
+  }, Math.max(500, until - Date.now())).catch(() => {});
+  return true;
+}
+
 function trackRequests(page) {
   let inflight = 0, last = Date.now();
   const longLived = (r) => ["websocket", "eventsource"].includes(r.resourceType()) || /_next\/webpack-hmr|__vite_ping|\/hot-update|sockjs/.test(r.url());
@@ -174,6 +213,7 @@ export function createWall(dir, { name, projects } = {}) {
         url: o.url || page.url(), meta: o.meta || {},
         w: vp.width, h, dpr, snapshot: o.snapshot !== false, order: o.order ?? next(), at: Date.now(), links,
         ...(o.size ? { size: o.size, of: o.of } : {}),
+        ...(o.empty ? { empty: true } : {}),
       });
     },
     /**
@@ -223,8 +263,12 @@ export function createWall(dir, { name, projects } = {}) {
         await page.__puzoQuiet();
         if (o.setup) { await o.setup(page); await page.__puzoQuiet({ max: 3000 }); }
         await page.evaluate(() => document.fonts.ready);
+        // still empty after waiting: captured anyway (so the frame exists), and said, so
+        // whoever wrote the setup can fix it (a backend that isn't running, a slow API)
+        const shown = await waitForContent(page);
+        if (!shown) o.empty = true;
         await page.waitForTimeout(settle);
-        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order, size: o.size, of: o.of });
+        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order, size: o.size, of: o.of, empty: o.empty });
       }
       const this_ = this;
       async function worker(ctx = context, queue = deskQueue) {
@@ -243,7 +287,7 @@ export function createWall(dir, { name, projects } = {}) {
             console.log(`failed   ${where}: ${reason}`);
           } else {
             mark(o.id, "done"); result.captured.push(where);
-            console.log(`captured ${where}`);
+            console.log(o.empty ? `empty    ${where}: nothing showed on the page after 10s (still loading? is its API or backend running?)` : `captured ${where}`);
           }
         }
         await page.close();

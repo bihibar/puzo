@@ -19,6 +19,8 @@ export type Screen = {
   status?: "planned" | "capturing" | "failed" | "skipped" | "proposed";
   /** a phone-size capture of the screen `of` (missing for desktop) */
   size?: "phone"; of?: string;
+  /** nothing showed on the page when it was captured (still loading, or its backend was down) */
+  empty?: boolean;
   /** links on the screen to other pages of the app (pathname), and where they sit, in CSS px */
   links?: { to: string; x: number; y: number; w: number; h: number; text: string }[];
   reason?: string;
