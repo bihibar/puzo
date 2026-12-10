@@ -10,7 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sh } from "./repo.mjs";
-import { mapPrompt } from "./prompts.mjs";
+import { mapPrompt, updatePrompt } from "./prompts.mjs";
+import { checkUpdates, mappedFile, resetUpdates, uiState } from "./updates.mjs";
 import { draftPlan } from "./routes.mjs";
 
 const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.mjs");
@@ -134,7 +135,7 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     } catch { /* no plan was written */ }
   }
 
-  async function map() {
+  async function map(update = false) {
     const dir = path.join(repo.root, ".puzo");
     // Playwright goes into .puzo/, never into the app's own dependencies. The package.json
     // must exist first, or npm would walk up and install into the app.
@@ -150,6 +151,23 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     if (!b.ok) return end("failed", `Couldn't install Chromium: ${lastLine(b.stderr)}`);
     if (run.status !== "running") return;
 
+    // An update keeps the canvas: the screens already on it stay (and are captured again, since
+    // the code may have changed), and the new pages are added to the plan as placeholders.
+    const script = path.join(dir, "capture.mjs");
+    if (update && fs.existsSync(script)) {
+      const found = await checkUpdates(repo.root, wallDir).catch(() => null);
+      const sdir = path.join(wallDir, "screens");
+      const have = fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).map((f) => { try { return JSON.parse(fs.readFileSync(path.join(sdir, f), "utf8")); } catch { return null; } }).filter(Boolean).sort((a, b) => a.order - b.order);
+      const pathOf = (u) => { try { return new URL(u, "http://x").pathname; } catch { return ""; } };
+      const fresh = (found?.newPages ?? []).map((e) => ({ ...e, ...(draftPlan(repo.root).find((d) => d.path === e.path) ?? {}) }));
+      const entries = [...have.map((s) => ({ project: s.project, topic: s.topic, name: s.name, path: pathOf(s.url), status: "done" })), ...fresh.map((e) => ({ project: e.project, topic: e.topic, name: e.name, path: e.path, status: "planned" }))];
+      fs.writeFileSync(path.join(wallDir, "plan.json"), JSON.stringify({ at: Date.now(), source: "update", screens: entries.map((e, i) => ({ ...e, order: i + 1 })) }, null, 1));
+      note(fresh.length ? `${fresh.length} new page${fresh.length === 1 ? "" : "s"} in the code. Claude is adding ${fresh.length === 1 ? "it" : "them"}` : "Claude is checking what changed");
+      const model = process.env.PUZO_MAP_MODEL || "sonnet";
+      const out = await launch(repo.root, updatePrompt({ capture: CAPTURE, newPages: fresh, changedFiles: found?.changedFiles ?? 0, since: found?.since ?? null }), MAPPING, model ? ["--model", model] : []);
+      return finishMap(out);
+    }
+
     // A new run starts from a new plan. The route files give a first draft at once, so the board
     // shows real placeholders while Claude reads; Claude then checks and completes it.
     fs.rmSync(path.join(wallDir, "plan.json"), { force: true });
@@ -163,13 +181,22 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     // Mapping is reading and listing, which Sonnet does quickly. PUZO_MAP_MODEL picks another.
     const model = process.env.PUZO_MAP_MODEL || "sonnet";
     const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE, draft: draft.length }), MAPPING, model ? ["--model", model] : []);
+    return finishMap(out);
+  }
+
+  async function finishMap(out) {
     settlePlan(run.status === "cancelled" ? "Mapping was stopped before this screen." : "Claude didn't get to this screen.");
+    resetUpdates();
     if (run.status === "cancelled") return;
     const sdir = path.join(wallDir, "screens");
     run.screens = fs.existsSync(sdir) ? fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).length : 0;
     if (out.code !== 0 || run.failedInside) return end("failed", first(run.report || lastLine(out.err) || `Claude Code stopped with code ${out.code}`, 400));
     if (!run.screens) return end("failed", "Claude finished but no screens were captured. Its report says why.");
     note(`Captured ${run.screens} screen${run.screens === 1 ? "" : "s"}`);
+    // what the canvas now shows, so "Update canvas" can tell when the code moves on
+    const head = await sh("git", ["rev-parse", "HEAD"], { cwd: repo.root });
+    if (head.ok) fs.writeFileSync(mappedFile(wallDir), JSON.stringify({ commit: head.stdout, at: Date.now(), files: await uiState(repo.root, head.stdout), routes: (() => { try { return draftPlan(repo.root).map((e) => e.path); } catch { return []; } })() }));
+    resetUpdates();
     end("done");
   }
 
@@ -193,10 +220,10 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
       return view();
     },
 
-    startMap() {
-      begin("map", "Map screens");
+    startMap({ update = false } = {}) {
+      begin("map", update ? "Update canvas" : "Map screens");
       busy = true;
-      map().catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
+      map(update).catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
       return view();
     },
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RunError } from "./runs.mjs";
 import { idOf } from "./capture.mjs";
+import { checkUpdates } from "./updates.mjs";
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const VERSION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")).version;
@@ -99,6 +100,8 @@ export function serve(dir, port, opts = {}) {
           claude: now?.claude ?? { available: false, version: null, signedIn: null },
           canRun: !!runner && !!now?.claude.available && now.claude.signedIn !== false,
           run: runner?.current() ?? null,
+          // the repository has moved on since its screens were captured (not while mapping)
+          updates: repo && runner?.current()?.status !== "running" ? await checkUpdates(repo.root, dir).catch(() => null) : null,
         });
       }
 
@@ -110,6 +113,7 @@ export function serve(dir, port, opts = {}) {
         try {
           if (p === "/api/run") return send(res, 200, { run: runner.startChanges(JSON.parse((await body(req)).toString() || "{}")) });
           if (p === "/api/run/map") return send(res, 200, { run: runner.startMap() });
+          if (p === "/api/run/update") return send(res, 200, { run: runner.startMap({ update: true }) });
           if (p === "/api/run/cancel") return send(res, 200, { run: runner.cancel() });
           if (p === "/api/run/pr") return send(res, 200, { run: runner.openPullRequest() });
           if (p === "/api/run/dismiss") return send(res, 200, { run: await runner.dismiss() });

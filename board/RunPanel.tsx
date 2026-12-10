@@ -138,7 +138,7 @@ export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onD
   const now = run.activity.at(-1)?.text;
   const count = progress ? `${progress.done} of ${plural(progress.total, "screen")}` : null;
   const title =
-    running ? (progress?.started ? `Capturing ${count}` : progress ? `Found ${plural(progress.total, "screen")}` : "Finding your screens")
+    running ? (run.label === "Update canvas" ? (progress?.started ? `Updating ${count}` : "Checking what changed") : progress?.started ? `Capturing ${count}` : progress ? `Found ${plural(progress.total, "screen")}` : "Finding your screens")
     : run.status === "cancelled" ? `Stopped${progress ? ` · ${count} captured` : ""}`
     : run.status === "failed" ? "Claude couldn't finish mapping"
     : progress ? `${count} captured` : `${plural(run.screens ?? 0, "screen")} captured`;
@@ -175,5 +175,27 @@ export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onD
       </div>
       {open && run.report && <pre className="map-report">{run.report}</pre>}
     </aside>
+  );
+}
+
+/**
+ * At the top of the right panel when the code has moved on since the screens were captured:
+ * new pages, or UI files that changed. One button brings the canvas up to date.
+ */
+export function UpdateNotice({ updates, busy, onUpdate }: { updates: NonNullable<Status["updates"]>; busy: boolean; onUpdate: () => void }) {
+  const pages = updates.newCount;
+  const title = pages ? plural(pages, "new page") : "Screens may be out of date";
+  const detail = pages
+    ? "In the code: " + updates.newPages.slice(0, 3).map((p) => p.path).join(", ") + (pages > 3 ? ` and ${pages - 3} more` : "")
+    : `${plural(updates.changedFiles, "file")} changed since the canvas was made`;
+  return (
+    <section className="update-notice" aria-label="Canvas updates">
+      <span className="update-dot" aria-hidden />
+      <div className="update-text">
+        <strong>{title}</strong>
+        <span title={updates.newPages.map((p) => p.path).join("\n") || undefined}>{detail}</span>
+      </div>
+      <button className="secondary" onClick={onUpdate} disabled={busy}>Update canvas</button>
+    </section>
   );
 }

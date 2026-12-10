@@ -92,3 +92,41 @@ When you're done, reply with:
 Only say a screen was captured if the script printed \`captured\` for it.
 `;
 }
+
+/**
+ * Asks Claude Code to bring an existing canvas up to date: add the pages that are new in the
+ * code to `.puzo/capture.mjs`, drop the ones that are gone, and capture everything again (the
+ * code may have changed what the existing screens look like). Much less work than mapping
+ * from nothing, since the script, the dev server and any sign-in are already worked out.
+ */
+export function updatePrompt({ capture, newPages = [], changedFiles = 0, since = null }) {
+  const when = since ? new Date(since).toISOString().slice(0, 16).replace("T", " ") : null;
+  return `# Update this app's screens on Puzo
+
+Puzo already has this app's screens. \`.puzo/capture.mjs\` captures them with Puzo's \`captureAll\` (from ${JSON.stringify(capture)}). The code has moved on${when ? ` since ${when} UTC` : ""}${changedFiles ? `: ${changedFiles} UI file${changedFiles === 1 ? "" : "s"} changed` : ""}. Bring the canvas up to date. Someone is watching it update, so be quick.
+
+## What's new
+
+${newPages.length ? `These pages are in the route files but not on the canvas yet. They're already on the plan (\`.puzo/wall/plan.json\`) as placeholders:
+
+${newPages.map((p) => `- ${p.name}: \`${p.path}\``).join("\n")}` : "No new routes were found in the route files. Check the navigation and any recent changes for new screens or states (dialogs, steps, empty states) all the same."}
+
+## Steps
+
+1. Read \`.puzo/capture.mjs\`. Keep its list, its \`prepare\` (sign-in) and its \`setup\` steps as they are.
+2. Add each new page to the list: the name the product uses, a real example for dynamic segments (\`[id]\`, \`:id\`, \`$id\`), and \`setup\` if it's a state rather than a URL. Put each next to the screens it belongs with.
+3. Remove screens whose page no longer exists in the code. Fix paths or setup steps that changed.
+4. Make sure the dev server is running (start it in the background if nothing answers on its port, and stop it when you're done if you started it), then run \`node .puzo/capture.mjs\`. It captures every screen again, so the existing ones pick up the code changes.
+5. Fix only what failed and run again. If a screen fails three times, mark it \`skip\` with the reason.
+
+## Rules
+
+- Write only inside \`.puzo/\`. Do not change the app's source, config, dependencies, lockfile or env files.
+- Keep each existing screen's \`project\`, \`topic\` and \`name\` exactly as they are: notes are attached to them.
+- Never sign in to anything that isn't this app on localhost.
+
+## Report
+
+Reply with the screens added, the screens removed, and each screen that failed or was skipped with the reason.
+`;
+}

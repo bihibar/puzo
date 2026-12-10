@@ -21,6 +21,8 @@ export type Status = {
   claude: { available: boolean; version: string | null; signedIn: boolean | null };
   canRun: boolean;
   run: Run | null;
+  /** The repository has moved on since its screens were captured: new pages, or changed UI code. */
+  updates?: { newPages: { name: string; path: string }[]; newCount: number; changedFiles: number; since: number | null } | null;
 };
 
 const settling = (r: Run | null) => !!r && (r.status === "running" || r.pr?.status === "opening");
@@ -47,13 +49,21 @@ export function useCompanion(onFinished: (run: Run) => void) {
     }).catch(() => { /* an older server without /api/status: the board still works */ });
   }, []);
 
-  // Claude Code missing or signed out: keep asking, so the board wakes up when that is fixed
+  // Claude Code missing or signed out: keep asking (every 3s), so the board wakes up when that is
+  // fixed. Otherwise ask every 30s, which is how "Update canvas" notices new pages in the code.
   const waiting = !!status?.repo && !status.canRun;
+  const hasRepo = !!status?.repo;
+  const running = run?.status === "running";
   useEffect(() => {
-    if (!waiting) return;
-    const t = setInterval(() => { fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {}); }, 3000);
+    if (!hasRepo || running) return;
+    const t = setInterval(() => { fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {}); }, waiting ? 3000 : 30000);
     return () => clearInterval(t);
-  }, [waiting]);
+  }, [waiting, hasRepo, running]);
+  // a run that just finished may have changed what's out of date: ask now rather than in 30s
+  useEffect(() => {
+    if (!hasRepo || running) return;
+    fetch("/api/status").then((r) => r.json()).then(setStatus).catch(() => {});
+  }, [hasRepo, running]);
 
   const live = settling(run);
   useEffect(() => {

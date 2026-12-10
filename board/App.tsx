@@ -15,7 +15,7 @@ import { Icon, type IconName } from "./icons";
 import { layout } from "./layout";
 import { boxOf, buildPrompt, entries, isResolved } from "./prompt";
 import { useCompanion } from "./run";
-import { ClaudeSetup, EmptyWall, MapStatus, RunPanel } from "./RunPanel";
+import { ClaudeSetup, EmptyWall, MapStatus, RunPanel, UpdateNotice } from "./RunPanel";
 import { fetchNotes, write } from "./store";
 import { applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
 import type { VariantEdit } from "./variants";
@@ -461,6 +461,9 @@ export function App() {
             </button>
           )}
         </header>
+        {canRun && companion.status?.updates && wall.screens.length > 0 && companion.run?.status !== "running" && (
+          <UpdateNotice updates={companion.status.updates} busy={!!busy} onUpdate={() => { goPage("screens"); companion.act("/api/run/update"); }} />
+        )}
         <div className="tabs" role="tablist" aria-label="Panel">
           <button role="tab" id="tab-design" aria-selected={tab === "design"} aria-controls="panel-design" onClick={() => setTab("design")}>Design</button>
           <button role="tab" id="tab-changes" aria-selected={tab === "changes"} aria-controls="panel-changes" onClick={() => setTab("changes")} title="Changes (N)">Changes{count > 0 && <span className="count">{count}</span>}</button>
