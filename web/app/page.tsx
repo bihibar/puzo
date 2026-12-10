@@ -1,10 +1,7 @@
-import Link from "next/link"
-import { RiArrowRightLine } from "@remixicon/react"
 
 import { Logo } from "@/components/brand/logo"
 import { CopyCommand } from "@/components/landing/copy-command"
 import { HeroDemo } from "@/components/landing/hero-demo"
-import { Button } from "@/components/ui/button"
 import { pageMetadata } from "@/lib/metadata"
 
 export const metadata = pageMetadata({
@@ -35,22 +32,21 @@ export default function LandingPage() {
               and Claude Code fixes it.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="lg" nativeButton={false} render={<Link href="/sign-in" />}>
-              Get started
-              <RiArrowRightLine data-icon="inline-end" />
-            </Button>
+          <div className="flex flex-col items-start gap-3">
             <CopyCommand command="npx puzo-cli" />
+            <p className="text-[13px] text-muted-foreground">
+              Run it in your project&apos;s folder. You&apos;ll need{" "}
+              <a
+                href="https://code.claude.com/docs/en/setup"
+                target="_blank"
+                rel="noreferrer"
+                className="text-foreground underline decoration-foreground/30 underline-offset-4 outline-none transition-[text-decoration-color] duration-(--duration-fast) hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
+              >
+                Claude Code
+              </a>
+              .
+            </p>
           </div>
-          <p className="text-[13px] text-muted-foreground">
-            Free. Sign up with Google or email.{" "}
-            <Link
-              href="/sign-in?mode=sign-in"
-              className="text-foreground underline decoration-foreground/30 underline-offset-4 outline-none transition-[text-decoration-color] duration-(--duration-fast) hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
-            >
-              Sign in
-            </Link>
-          </p>
         </div>
 
         <div className="landing-band relative -mx-6 overflow-hidden px-5 pt-6 sm:mx-0 sm:rounded-2xl sm:px-10 sm:pt-10">
@@ -59,7 +55,7 @@ export default function LandingPage() {
       </div>
 
       <footer className="mx-auto w-full max-w-7xl px-6 pb-6 text-[12px] text-muted-foreground sm:pl-14 lg:px-12">
-        Free. Runs on your computer with your own Claude. Nothing is uploaded.
+        Free, no account. Runs on your computer with your own Claude. Nothing is uploaded.
       </footer>
     </main>
   )

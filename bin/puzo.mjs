@@ -47,13 +47,13 @@ if (cmd === "start") {
   const port = await listen(dir, { repo, tools, refreshTools, runner, appUrl: APP_URL });
   const wall = loadWall(dir);
   const local = `http://localhost:${port}`;
-  const url = repo.fullName ? `${APP_URL}/projects/${repo.fullName}${port === 4900 ? "" : `?port=${port}`}` : local;
+  // the canvas is served from here: nothing to sign in to, nothing leaves this computer
+  const url = local;
 
   say(`Puzo is connected to ${repo.fullName || repo.name} (${wall.screens.length} screen${wall.screens.length === 1 ? "" : "s"})`);
   say(!tools.claude.available ? "Claude Code isn't installed yet. The page that opens shows how to install it; there is no need to restart Puzo afterwards."
     : tools.claude.signedIn === false ? `Claude Code ${tools.claude.version} found, but it isn't signed in. Run \`claude\` in another terminal and sign in.`
     : `Claude Code ${tools.claude.version} found. It uses your own Claude sign-in.`);
-  if (!repo.fullName) say("No GitHub remote here, so this opens the board on its own.");
   say(`Open ${url}`);
   say("Leave this running. Press Ctrl+C to stop.");
   show(url);

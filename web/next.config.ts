@@ -6,12 +6,18 @@ const nextConfig: NextConfig = {
   turbopack: { root: path.resolve(import.meta.dirname) },
   // www.trypuzo.com and the old address go to trypuzo.com, keeping the path
   async redirects() {
-    return ["www.trypuzo.com", "puzo.tinkeringpixels.com"].map((host) => ({
+    // Puzo runs on people's own computers with no account, so the old account pages go home
+    const noAccounts = ["/sign-in", "/welcome", "/onboarding/:path*", "/projects", "/projects/:path*"].map((source) => ({
+      source,
+      destination: "/",
+      permanent: false,
+    }))
+    return [...noAccounts, ...["www.trypuzo.com", "puzo.tinkeringpixels.com"].map((host) => ({
       source: "/:path*",
       has: [{ type: "host" as const, value: host }],
       destination: "https://trypuzo.com/:path*",
       permanent: true,
-    }))
+    }))]
   },
 }
 
