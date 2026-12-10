@@ -1,6 +1,6 @@
 "use server"
 
-import { ensureSchema, query } from "@/lib/db"
+import { query } from "@/lib/db"
 
 // The coming-soon page's one action: keep an email for the launch note.
 
@@ -36,7 +36,6 @@ export async function joinWaitlist(
   }
 
   try {
-    await ensureSchema()
     // Signing up twice is not an error: the email is already on the list.
     await query(
       "INSERT INTO waitlist (email, created_at) VALUES (?, ?) ON CONFLICT (email) DO NOTHING",

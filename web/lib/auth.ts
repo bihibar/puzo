@@ -1,10 +1,9 @@
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
-import { getMigrations } from "better-auth/db/migration"
 import { nextCookies } from "better-auth/next-js"
 import { headers } from "next/headers"
 
-import { database, ensureSchema } from "@/lib/db"
+import { database } from "@/lib/db"
 import { emailOf, isInvited } from "@/lib/invites"
 
 // Accounts: email and password always, and Google when its two keys
@@ -69,21 +68,17 @@ function create() {
 }
 
 type Auth = ReturnType<typeof create>
-const cache = globalThis as { __puzoAuth?: Promise<Auth> }
+// One per database binding: the Worker's bindings stay the same for an isolate,
+// so this is made once per isolate, not per request. The tables come from
+// migrations/, applied with `npm run db:migrate`.
+const made = new WeakMap<D1Database, Auth>()
 
-/** The auth instance, with its tables created on first use. */
-export function getAuth(): Promise<Auth> {
-  return (cache.__puzoAuth ??= (async () => {
-    const auth = create()
-    const { runMigrations } = await getMigrations(auth.options)
-    await runMigrations()
-    await ensureSchema()
-    return auth
-  })().catch((error) => {
-    // Don't remember a failed start: the next request tries again.
-    cache.__puzoAuth = undefined
-    throw error
-  }))
+/** The auth instance. */
+export async function getAuth(): Promise<Auth> {
+  const db = database()
+  let auth = made.get(db)
+  if (!auth) made.set(db, (auth = create()))
+  return auth
 }
 
 /** Who is making this request, or null. Checked against the database. */

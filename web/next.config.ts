@@ -7,3 +7,7 @@ const nextConfig: NextConfig = {
 }
 
 export default nextConfig
+
+// `next dev` reads the same bindings as the deployed Worker (the D1 database),
+// from a local copy wrangler keeps in .wrangler/.
+import("@opennextjs/cloudflare").then((m) => m.initOpenNextCloudflareForDev())

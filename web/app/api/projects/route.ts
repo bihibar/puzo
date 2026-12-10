@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   const user = await userId()
   if (!user) return unauthorized()
 
-  const body: { fullName?: unknown } = await request.json().catch(() => ({}))
+  const body = (await request.json().catch(() => ({}))) as { fullName?: unknown }
   const fullName = typeof body.fullName === "string" ? body.fullName : ""
   if (!REPO.test(fullName)) {
     return Response.json(
