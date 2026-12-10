@@ -52,6 +52,7 @@ export function App() {
   // the App and Design system pages put their own lists and editor into the side panels
   const [leftSlot, setLeftSlot] = useState<HTMLElement | null>(null);
   const [rightSlot, setRightSlot] = useState<HTMLElement | null>(null);
+  const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [rev, setRev] = useState(0);
   const [selected, setSelected] = useState<{ screenId: string; el: Element } | null>(null);
@@ -453,13 +454,14 @@ export function App() {
           <strong className="side-title" title={repoName ?? wall.name}>{wall.name}</strong>
           {repoName && <a className="icon-button small" href={`https://github.com/${repoName}`} target="_blank" rel="noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><Icon name="external" size={15} /></a>}
         </header>
+        {page === "screens" && <div ref={setSearchSlot} className="search-slot" />}
         <nav className="pages" aria-label="Pages">
           <button aria-current={page === "screens" ? "page" : undefined} onClick={() => goPage("screens")}><Icon name="layers" size={15} /><span>Screens</span><span className="pages-n">{wall.screens.length}</span></button>
           <button aria-current={page === "app" ? "page" : undefined} onClick={() => goPage("app")} title="Walk through the app" disabled={!wall.screens.some((x) => x.snapshot)}><Icon name="desktop" size={15} /><span>App</span></button>
           <button aria-current={page === "design" ? "page" : undefined} onClick={() => goPage("design")} title="Design system (D)"><Icon name="palette" size={15} /><span>Design system</span>{tokenCount > 0 && <span className="count">{tokenCount}</span>}</button>
         </nav>
         {page === "screens"
-          ? <ScreenList projects={projects} query={query} onQuery={setQuery} searchRef={search} active={selected?.screenId ?? focused} counts={counts} onOpen={(id) => openScreen(id)} onApp={openApp} />
+          ? <ScreenList projects={projects} query={query} onQuery={setQuery} searchRef={search} searchSlot={searchSlot} active={selected?.screenId ?? focused} counts={counts} onOpen={(id) => openScreen(id)} onApp={openApp} />
           : <div ref={setLeftSlot} className="side-slot" />}
       </aside>
 

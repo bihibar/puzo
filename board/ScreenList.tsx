@@ -1,12 +1,15 @@
 import { useMemo, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 import { matches } from "./search";
 import type { Project } from "./types";
 
 /** Every screen on the wall as a tree, Figma's layers panel style: project, topic, screen.
  *  Typing in the field narrows the tree; ↑ ↓ pick a screen and Enter flies there. */
-export function ScreenList({ projects, query, onQuery, searchRef, active, counts, onOpen, onApp }: {
+export function ScreenList({ projects, query, onQuery, searchRef, searchSlot, active, counts, onOpen, onApp }: {
   projects: Project[]; query: string; onQuery: (q: string) => void; searchRef: RefObject<HTMLInputElement | null>;
+  /** where the search field goes: the top of the panel, above the pages */
+  searchSlot: HTMLElement | null;
   /** the screen last opened or selected on */
   active: string | null;
   /** how many notes and style changes each screen has */
@@ -28,6 +31,7 @@ export function ScreenList({ projects, query, onQuery, searchRef, active, counts
 
   return (
     <>
+      {searchSlot && createPortal(
       <label className="search side-search">
         <Icon name="search" size={14} />
         <input ref={searchRef} value={query} onChange={(e) => { onQuery(e.target.value); setPick(0); }} placeholder="Find a screen" aria-label="Find a screen"
@@ -41,7 +45,9 @@ export function ScreenList({ projects, query, onQuery, searchRef, active, counts
         {query
           ? <button type="button" className="search-clear" onMouseDown={(e) => e.preventDefault()} onClick={() => { onQuery(""); setPick(0); }} aria-label="Clear search"><Icon name="x" size={12} /></button>
           : <kbd>/</kbd>}
-      </label>
+      </label>,
+        searchSlot,
+      )}
       <nav className="tree" aria-label="Screens">
         {tree.map((p) => (
           <section key={p.name}>
