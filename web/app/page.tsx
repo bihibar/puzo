@@ -4,7 +4,6 @@ import { RiArrowRightLine } from "@remixicon/react"
 import { Logo } from "@/components/brand/logo"
 import { CopyCommand } from "@/components/landing/copy-command"
 import { HeroDemo } from "@/components/landing/hero-demo"
-import { WaitlistDisclosure } from "@/components/landing/waitlist-disclosure"
 import { Button } from "@/components/ui/button"
 import { pageMetadata } from "@/lib/metadata"
 
@@ -38,12 +37,20 @@ export default function LandingPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="lg" nativeButton={false} render={<Link href="/sign-in" />}>
-              Sign in
+              Get started
               <RiArrowRightLine data-icon="inline-end" />
             </Button>
             <CopyCommand command="npx puzo-cli" />
           </div>
-          <WaitlistDisclosure />
+          <p className="text-[13px] text-muted-foreground">
+            Free. Sign up with Google or email.{" "}
+            <Link
+              href="/sign-in?mode=sign-in"
+              className="text-foreground underline decoration-foreground/30 underline-offset-4 outline-none transition-[text-decoration-color] duration-(--duration-fast) hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/30"
+            >
+              Sign in
+            </Link>
+          </p>
         </div>
 
         <div className="landing-band relative -mx-6 overflow-hidden px-5 pt-6 sm:mx-0 sm:rounded-2xl sm:px-10 sm:pt-10">

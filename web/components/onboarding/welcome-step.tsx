@@ -6,7 +6,6 @@ import {
   RiArrowRightLine,
   RiEyeLine,
   RiEyeOffLine,
-  RiFingerprintLine,
 } from "@remixicon/react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -17,7 +16,6 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
-  FieldSeparator,
 } from "@/components/ui/field"
 import {
   InputGroup,
@@ -27,23 +25,13 @@ import {
 } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { StepHeader } from "@/components/onboarding/shell"
-import { authClient } from "@/lib/auth-client"
 
 // An invited account signed in with a password someone else chose. Before
-// anything else it picks its own way in: a passkey, or a password of its own.
-
-const noop = () => () => {}
-function usePasskeySupport() {
-  return React.useSyncExternalStore(
-    noop,
-    () => typeof window.PublicKeyCredential === "function",
-    () => true
-  )
-}
+// anything else it sets a password of its own.
 
 async function finish(body: {
-  method: "passkey" | "password"
-  password?: string
+  method: "password"
+  password: string
 }) {
   const response = await fetch("/api/account/setup", {
     method: "POST",
@@ -59,38 +47,12 @@ async function finish(body: {
 
 function WelcomeStep() {
   const router = useRouter()
-  const passkeys = usePasskeySupport()
-  const [pending, setPending] = React.useState<"passkey" | "password" | null>(
-    null
-  )
+  const [pending, setPending] = React.useState<"password" | null>(null)
   const [failure, setFailure] = React.useState<string | null>(null)
   const [passwordError, setPasswordError] = React.useState<string | null>(null)
   const [show, setShow] = React.useState(false)
 
   const done = () => router.replace("/onboarding/connect")
-
-  async function addPasskey() {
-    if (pending) return
-    setFailure(null)
-    setPending("passkey")
-    const { error } = await authClient.passkey.addPasskey({ name: "Puzo" })
-    if (error) {
-      setPending(null)
-      setFailure(
-        "code" in error && error.code === "AUTH_CANCELLED"
-          ? "The passkey wasn't saved. Try again, or set a password instead."
-          : "Couldn't save a passkey on this device. Set a password instead."
-      )
-      return
-    }
-    const problem = await finish({ method: "passkey" })
-    if (problem) {
-      setPending(null)
-      setFailure(problem)
-      return
-    }
-    done()
-  }
 
   async function savePassword(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -122,35 +84,11 @@ function WelcomeStep() {
   return (
     <>
       <StepHeader
-        title="Choose how you'll sign in"
-        description="You signed in with a temporary password. Replace it with a passkey or a password of your own. The temporary one stops working once you do."
+        title="Set your password"
+        description="You signed in with a temporary password. Choose your own. The temporary one stops working once you do."
       />
 
       <FieldGroup>
-        {passkeys && (
-          <>
-            <Field>
-              <Button
-                size="lg"
-                onClick={addPasskey}
-                disabled={pending !== null}
-              >
-                {pending === "passkey" ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RiFingerprintLine data-icon="inline-start" />
-                )}
-                Add a passkey
-              </Button>
-              <FieldDescription className="text-center">
-                Sign in with your fingerprint, face or device PIN. Nothing to
-                remember.
-              </FieldDescription>
-            </Field>
-            <FieldSeparator>or</FieldSeparator>
-          </>
-        )}
-
         <form noValidate onSubmit={savePassword}>
           <FieldGroup>
             <Field data-invalid={passwordError ? true : undefined}>
@@ -188,7 +126,6 @@ function WelcomeStep() {
             <Button
               type="submit"
               size="lg"
-              variant={passkeys ? "outline" : "default"}
               disabled={pending !== null}
             >
               {pending === "password" && <Spinner data-icon="inline-start" />}

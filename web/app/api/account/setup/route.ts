@@ -1,11 +1,7 @@
-import { randomBytes } from "node:crypto"
-
 import { getAuth, getSession } from "@/lib/auth"
-import { query } from "@/lib/db"
 
-// The last step of an invite: the temporary password is replaced, either by the
-// person's own password or by a passkey they have just added. Either way the
-// temporary one stops working, and the account is let through (see proxy.ts).
+// The last step of an invite: the temporary password is replaced by the
+// person's own password. The temporary one stops working, and the account is let through (see proxy.ts).
 // Only an account that still has a temporary password can use this, so it
 // can't be used later to change a password without the current one.
 
@@ -31,17 +27,8 @@ export async function POST(request: Request) {
     password = body.password
     if (password.length < 8) return fail(400, "Use at least 8 characters.")
     if (password.length > 128) return fail(400, "Use at most 128 characters.")
-  } else if (body.method === "passkey") {
-    const rows = await query<{ n: number | string }>(
-      'SELECT COUNT(*) AS n FROM passkey WHERE "userId" = ?',
-      [userId]
-    )
-    if (!Number(rows[0]?.n))
-      return fail(400, "No passkey was saved. Try adding it again.")
-    // Nobody knows this one: the passkey is the way in from now on.
-    password = randomBytes(32).toString("base64url")
   } else {
-    return fail(400, "Choose a passkey or a password.")
+    return fail(400, "Enter a password.")
   }
 
   await ctx.internalAdapter.updatePassword(

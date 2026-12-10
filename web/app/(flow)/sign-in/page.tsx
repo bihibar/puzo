@@ -10,6 +10,12 @@ export const metadata = pageMetadata({
   noindex: true,
 })
 
-export default function SignInPage() {
-  return <SignInForm inviteOnly={inviteOnly} />
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string | string[] }>
+}) {
+  // ?mode=sign-in opens on signing in; otherwise a new visitor starts on sign-up
+  const { mode } = await searchParams
+  return <SignInForm inviteOnly={inviteOnly} startSignedUp={mode !== "sign-in"} />
 }

@@ -1,4 +1,3 @@
-import { passkey } from "@better-auth/passkey"
 import { betterAuth } from "better-auth"
 import { APIError } from "better-auth/api"
 import { getMigrations } from "better-auth/db/migration"
@@ -8,7 +7,7 @@ import { headers } from "next/headers"
 import { database, ensureSchema } from "@/lib/db"
 import { emailOf, isInvited } from "@/lib/invites"
 
-// Accounts: email and password always, passkeys, and Google when its two keys
+// Accounts: email and password always, and Google when its two keys
 // are set. See web/.env.example for every variable this reads.
 
 const notInvited = () =>
@@ -31,7 +30,7 @@ function create() {
     user: {
       additionalFields: {
         // Set on an invited account, whose first password came from someone
-        // else. Until it is replaced (by a passkey or their own password) the
+        // else. Until it is replaced (by their own password) the
         // only page they can open is /welcome. See proxy.ts.
         mustSetPassword: {
           type: "boolean",
@@ -42,7 +41,7 @@ function create() {
       },
     },
     // While Puzo is invite-only, nobody off the list can make an account or
-    // sign in, whichever way they try (password, Google or passkey).
+    // sign in, whichever way they try (password or Google).
     databaseHooks: {
       user: {
         create: {
@@ -63,7 +62,6 @@ function create() {
       },
     },
     plugins: [
-      passkey({ rpName: "Puzo" }),
       // Lets sign-in and sign-out set cookies from server code. Keep it last.
       nextCookies(),
     ],

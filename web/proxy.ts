@@ -47,7 +47,7 @@ export async function proxy(request: NextRequest) {
   if (user.mustSetPassword && !pathname.startsWith("/api/account/")) {
     return isApi
       ? NextResponse.json(
-          { error: "Set your own password or a passkey first." },
+          { error: "Set your own password first." },
           { status: 403 }
         )
       : go("/welcome")

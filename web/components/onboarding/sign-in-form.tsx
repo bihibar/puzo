@@ -6,7 +6,6 @@ import {
   RiArrowRightLine,
   RiEyeLine,
   RiEyeOffLine,
-  RiFingerprintLine,
   RiGoogleFill,
 } from "@remixicon/react"
 
@@ -67,10 +66,16 @@ function explain(error: { code?: string; status?: number }) {
  * Sign in, or make an account. `inviteOnly` (while Puzo is in coming-soon mode)
  * leaves only signing in: accounts are made by invitation (scripts/invite.mjs).
  */
-function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
+function SignInForm({
+  inviteOnly = false,
+  startSignedUp = true,
+}: {
+  inviteOnly?: boolean
+  startSignedUp?: boolean
+}) {
   const router = useRouter()
   const [mode, setMode] = React.useState<Mode>(
-    inviteOnly ? "sign-in" : "sign-up"
+    inviteOnly || !startSignedUp ? "sign-in" : "sign-up"
   )
   const [showPassword, setShowPassword] = React.useState(false)
   const [errors, setErrors] = React.useState<Errors>({})
@@ -81,7 +86,7 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
   // sign in once the invite list has it. This holds the email that passed.
   const [invited, setInvited] = React.useState<string | null>(null)
   const [pending, setPending] = React.useState<
-    "google" | "email" | "passkey" | "check" | null
+    "google" | "email" | "check" | null
   >(null)
 
   // Google sends a refused sign-in back here with ?error=…
@@ -96,35 +101,6 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
         : "Google sign-in didn't finish. Try again, or use your email and password."
     )
   }, [])
-
-  // A browser that has a Puzo passkey offers it right in the email field.
-  React.useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      if (!(await PublicKeyCredential.isConditionalMediationAvailable?.()))
-        return
-      const { error } = await authClient.signIn.passkey({ autoFill: true })
-      if (!cancelled && !error) router.push("/projects")
-    })().catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [router])
-
-  async function signInWithPasskey() {
-    if (pending) return
-    setFailure(null)
-    setPending("passkey")
-    const { error } = await authClient.signIn.passkey()
-    if (error) {
-      setPending(null)
-      // A closed prompt is not a failure worth a message.
-      if (!("code" in error && error.code === "AUTH_CANCELLED"))
-        setFailure(explain(error))
-      return
-    }
-    router.push("/projects")
-  }
 
   async function continueWithGoogle() {
     if (pending) return
@@ -253,22 +229,6 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
         )}
         Continue with Google
       </Button>
-      {!signUp && (
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          onClick={signInWithPasskey}
-          disabled={pending !== null}
-        >
-          {pending === "passkey" ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <RiFingerprintLine data-icon="inline-start" />
-          )}
-          Sign in with a passkey
-        </Button>
-      )}
     </>
   )
   useHideProgress(!signUp)
@@ -289,7 +249,7 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
             : inviteOnly && !invited
               ? "Puzo is invite-only for now. Enter the email your invite went to."
               : inviteOnly
-                ? "Use the password from your invite, or your passkey."
+                ? "Use the password from your invite."
                 : "Sign in to get back to your projects."
         }
       />
@@ -303,7 +263,7 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
                 id="email"
                 name="email"
                 type="email"
-                autoComplete="email webauthn"
+                autoComplete="email"
                 autoFocus
                 spellCheck={false}
                 placeholder="you@example.com"
@@ -346,7 +306,7 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
                     id="email"
                     name="email"
                     type="email"
-                    autoComplete="email webauthn"
+                    autoComplete="email"
                     readOnly
                     value={invited}
                   />
@@ -368,7 +328,7 @@ function SignInForm({ inviteOnly = false }: { inviteOnly?: boolean }) {
                   id="email"
                   name="email"
                   type="email"
-                  autoComplete="email webauthn"
+                  autoComplete="email"
                   spellCheck={false}
                   placeholder="you@example.com"
                   aria-invalid={errors.email ? true : undefined}
