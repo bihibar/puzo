@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RunError } from "./runs.mjs";
 import { idOf } from "./capture.mjs";
+import { summary } from "./summary.mjs";
 import { checkUpdates } from "./updates.mjs";
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
@@ -99,6 +100,8 @@ export function serve(dir, port, opts = {}) {
           appUrl: app,
           repo: repo && { name: repo.name, fullName: repo.fullName, branch: repo.branch, hasRemote: repo.hasRemote },
           wall: { name: wall.name, screens: wall.screens.length, cover: wall.screens[0]?.id ?? null },
+          // for the project's card: last mapped, changes waiting, Puzo's pull requests
+          summary: await summary(dir, repo?.root).then((x) => ({ ...x, mappedAt: x.mappedAt ?? (Math.max(0, ...wall.screens.map((s) => s.at || 0)) || null) })).catch(() => null),
           claude: now?.claude ?? { available: false, version: null, signedIn: null },
           canRun: !!runner && !!now?.claude.available && now.claude.signedIn !== false,
           run: runner?.current() ?? null,

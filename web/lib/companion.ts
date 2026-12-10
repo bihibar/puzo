@@ -22,6 +22,8 @@ export type CompanionStatus = {
     hasRemote: boolean
   } | null
   wall: { name: string; screens: number; cover: string | null }
+  /** The project at a glance, for its card. Missing from companions before 0.1.10. */
+  summary?: ProjectSummary | null
   claude: {
     available: boolean
     version: string | null
@@ -29,6 +31,24 @@ export type CompanionStatus = {
     signedIn?: boolean | null
   }
   canRun: boolean
+}
+
+export type PullRequest = {
+  number: number
+  title: string
+  /** "open", "merged" or "closed" */
+  state: string
+  url: string
+  updatedAt?: string
+}
+
+export type ProjectSummary = {
+  /** When the canvas was last mapped (ms since epoch) */
+  mappedAt: number | null
+  /** Notes, style changes and new pages waiting to be made */
+  openChanges: number
+  /** Puzo's pull requests, newest first; null when GitHub's CLI couldn't say */
+  prs: PullRequest[] | null
 }
 
 /** How to get Claude Code, the tool Puzo uses to make changes. */
