@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { sh } from "./repo.mjs";
 import { mapPrompt, reviewPrompt, updatePrompt } from "./prompts.mjs";
 import { checkUpdates, mappedFile, resetUpdates, uiState } from "./updates.mjs";
+import { missingLinks, shapeOf } from "./routes.mjs";
 import { draftPlan } from "./routes.mjs";
 
 const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.mjs");
@@ -266,7 +267,9 @@ If the app can't be started here, skip this and say so in one line after the rep
     note(`Captured ${run.screens} screen${run.screens === 1 ? "" : "s"}`);
     // what the canvas now shows, so "Update canvas" can tell when the code moves on
     const head = await sh("git", ["rev-parse", "HEAD"], { cwd: repo.root });
-    if (head.ok) fs.writeFileSync(mappedFile(wallDir), JSON.stringify({ commit: head.stdout, at: Date.now(), files: await uiState(repo.root, head.stdout), routes: (() => { try { return draftPlan(repo.root).map((e) => e.path); } catch { return []; } })() }));
+    if (head.ok) fs.writeFileSync(mappedFile(wallDir), JSON.stringify({ commit: head.stdout, at: Date.now(), files: await uiState(repo.root, head.stdout), routes: (() => { try { return draftPlan(repo.root).map((e) => e.path); } catch { return []; } })(),
+      // linked pages Claude saw and left off (not screens): not offered again as new
+      links: (() => { try { const sd = path.join(wallDir, "screens"); const ss = fs.readdirSync(sd).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(sd, f), "utf8"))); const plan = JSON.parse(fs.readFileSync(path.join(wallDir, "plan.json"), "utf8")).screens ?? []; return missingLinks(ss, [...ss.map((x) => { try { return new URL(x.url).pathname; } catch { return "/"; } }), ...plan.map((e) => e.path)], 200).map((l) => shapeOf(l.path)); } catch { return []; } })() }));
     resetUpdates();
     end("done");
   }

@@ -2,13 +2,15 @@
 // board can show real placeholders before Claude has read anything. Claude then checks the
 // draft, fills in examples for dynamic routes and adds what files can't show (dialogs, steps).
 //
-// Knows file-based routers: Next.js (app and pages), SvelteKit, Nuxt, Remix / React Router
-// flat routes, and Astro. Anything else gets no draft, and Claude starts from nothing.
+// Knows file-based routers (Next.js app and pages, SvelteKit, Nuxt, Remix / React Router flat
+// and nested routes, Astro, TanStack Router), routes written in code (React Router, Vue Router,
+// Angular, TanStack, Solid) and server apps (Django, Flask, Rails, Laravel). Anything else is
+// drafted from the links in its source, and Claude checks it all.
 import fs from "node:fs";
 import path from "node:path";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", ".next", ".nuxt", ".svelte-kit", "dist", "build", "out", ".puzo", ".turbo", ".vercel", "coverage"]);
-const MAX = 120;
+const MAX = 400;
 
 /** Every file under `dir` (skipping build output and dependencies), as paths relative to it. */
 function walk(dir, depth = 12, base = dir, out = []) {
@@ -90,24 +92,95 @@ function pagesDir(files, dir, re, prefix) {
 function flatRoutes(files, dir) {
   const out = [];
   for (const f of files) {
-    const m = f.match(/^app\/routes\/([^/]+?)(?:\/route)?\.(tsx|jsx|ts|js)$/);
-    if (!m) continue;
-    const segs = m[1].split(".").filter((s) => s !== "_index" && !s.startsWith("_") && !s.startsWith("api"));
-    if (m[1].startsWith("api") || m[1].includes("[.]")) continue;
+    // flat (a.b.$id.tsx, a.b/route.tsx) and nested folders (Remix v1: a/b/$id.tsx)
+    const m = f.match(/^app\/routes\/(.+?)(?:\/route)?\.(tsx|jsx|ts|js|mdx)$/);
+    if (!m || /(^|[./])api([./]|$)/.test(m[1]) || m[1].includes("[.]")) continue;
+    const segs = m[1].split(/[./]/).filter((s) => s && s !== "_index" && s !== "index" && !s.startsWith("_") && s !== "route");
     out.push(segs.map((s) => s.replace(/_$/, "")).join("/"));
   }
   return out.length ? { dir, routes: out } : null;
+}
+
+// Routes written in code: React Router (<Route path>, createBrowserRouter), Vue Router, Angular,
+// Solid and TanStack (createFileRoute('/x'), createRoute({ path })). Nested paths written
+// relative to a parent are joined to the nearest absolute one above them in the same file.
+const CODE = /\.(tsx|jsx|ts|js|mjs|vue)$/;
+function codeRoutes(files, dir) {
+  const out = [];
+  for (const f of files) {
+    if (!CODE.test(f) || /(^|\/)(test|tests|__tests__|e2e|stories|\.storybook)\//.test(f) || /\.(test|spec|stories)\./.test(f)) continue;
+    let src = "";
+    try { src = fs.readFileSync(path.join(dir, f), "utf8"); } catch { continue; }
+    if (src.length > 400000) continue;
+    for (const m of src.matchAll(/create(?:Lazy)?FileRoute\(\s*['"`](\/[^'"`]*)['"`]/g)) out.push(m[1]);
+    if (!/react-router|vue-router|@angular\/router|@solidjs\/router|@tanstack\/(react-)?router|<Route\b|createBrowserRouter|createRouter|RouterModule/.test(src)) continue;
+    let parent = "";
+    for (const m of src.matchAll(/(?:<Route\b[^>]*?\spath=\{?\s*|\bpath\s*:\s*)['"`]([^'"`]*)['"`]/g)) {
+      let p = m[1];
+      if (p === "*" || p === "**" || p.includes("*") || /^https?:/.test(p)) continue;
+      if (p.startsWith("/")) parent = p.replace(/\/$/, "");
+      else p = `${parent}/${p}`;
+      out.push(p.replace(/^\/+/, "").replace(/\/+$/, ""));
+    }
+  }
+  return out.length ? { dir, routes: [...new Set(out.map((r) => r.replace(/^\/+/, "")))] } : null;
+}
+
+// Server-rendered apps: Django urls.py, Flask routes, Rails config/routes.rb, Laravel routes/web.php.
+function serverRoutes(root) {
+  const files = walk(root, 6);
+  const out = [];
+  const read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch { return ""; } };
+  const conv = (p) => p.replace(/<(?:\w+:)?(\w+)>/g, ":$1").replace(/\{(\w+)\??\}/g, ":$1").replace(/^\^|\$$/g, "");
+  for (const f of files) {
+    if (/(^|\/)urls\.py$/.test(f)) {
+      for (const m of read(f).matchAll(/\b(?:re_)?path\(\s*r?['"]([^'"]*)['"]\s*,(?!\s*include)/g)) out.push(conv(m[1]));
+    } else if (/\.py$/.test(f) && !/test/.test(f)) {
+      for (const m of read(f).matchAll(/@\w+\.(?:route|get)\(\s*['"](\/[^'"]*)['"]/g)) if (!/^\/api\b/.test(m[1])) out.push(conv(m[1]));
+    } else if (f === "config/routes.rb") {
+      const src = read(f);
+      for (const m of src.matchAll(/^\s*get\s+['"]\/?([^'"]+)['"]/gm)) out.push(m[1]);
+      for (const m of src.matchAll(/^\s*resources?\s+:(\w+)/gm)) out.push(m[1], `${m[1]}/new`, `${m[1]}/:id`);
+      if (/^\s*root\b/m.test(src)) out.push("");
+    } else if (f === "routes/web.php") {
+      for (const m of read(f).matchAll(/Route::(?:get|view|match\([^)]*\))\(\s*['"]\/?([^'"]*)['"]/g)) out.push(conv(m[1]));
+    }
+  }
+  const routes = [...new Set(out.map((r) => r.replace(/^\/+|\/+$/g, "")))].filter((r) => !/^(api|admin\/doc|static|media|__debug__)(\/|$)/.test(r));
+  return routes.length ? { dir: root, routes } : null;
+}
+
+// Anything else: the internal links written in its source (href="/x", to="/x", push("/x")).
+function linkRoutes(files, dir) {
+  const out = [];
+  for (const f of files) {
+    if (!/\.(tsx|jsx|ts|js|vue|svelte|astro|html|erb|php|py)$/.test(f) || /(^|\/)(test|tests|__tests__)\//.test(f)) continue;
+    let src = "";
+    try { src = fs.readFileSync(path.join(dir, f), "utf8"); } catch { continue; }
+    if (src.length > 400000) continue;
+    for (const m of src.matchAll(/(?:\bhref|\bto|push|replace|navigate)\s*[=(:]\s*\{?\s*['"`](\/[a-zA-Z][\w\-/]*)['"`]/g)) {
+      if (!/^\/(api|_next|static|assets|images?|fonts?)(\/|$)/.test(m[1])) out.push(m[1].replace(/^\/+|\/+$/g, ""));
+    }
+  }
+  return out.length ? { dir, routes: [...new Set(out)] } : null;
 }
 
 function scanApp(appDir) {
   const files = walk(appDir, 10);
   const pkg = (() => { try { return JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8")); } catch { return {}; } })();
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-  if (deps.next) return nextApp(files, appDir) ?? nextPages(files, appDir);
+  // the app router and the pages router can live side by side
+  if (deps.next) { const a = nextApp(files, appDir), p = nextPages(files, appDir); return a || p ? { dir: appDir, routes: [...(a?.routes ?? []), ...(p?.routes ?? [])] } : null; }
   if (deps["@sveltejs/kit"]) return svelteKit(files, appDir);
   if (deps.nuxt) return pagesDir(files, appDir, /\.vue$/, "pages/");
   if (deps.astro) return pagesDir(files, appDir, /\.(astro|md|mdx)$/, "src/pages/");
-  if (deps["@remix-run/react"] || deps["react-router"] || deps["@react-router/dev"]) return flatRoutes(files, appDir);
+  if (deps["@remix-run/react"] || deps["@react-router/dev"] || deps["@remix-run/dev"]) return flatRoutes(files, appDir) ?? codeRoutes(files, appDir);
+  if (deps["react-router"] || deps["react-router-dom"] || deps["vue-router"] || deps["@angular/router"] || deps["@solidjs/router"] || deps["@tanstack/react-router"] || deps["@tanstack/router"]) return codeRoutes(files, appDir);
+  // some other web app (plain React, Vue, Svelte, Express with templates...): its links
+  if (["react", "vue", "svelte", "solid-js", "preact", "lit", "@angular/core", "express", "vite", "hono"].some((d) => deps[d])) {
+    const l = linkRoutes(files, appDir);
+    return l && { ...l, fromLinks: true };
+  }
   return null;
 }
 
@@ -117,19 +190,32 @@ function scanApp(appDir) {
  */
 export function draftPlan(root) {
   const apps = [];
-  const top = scanApp(root);
-  if (top) apps.push(top);
+  const top = fs.existsSync(path.join(root, "package.json")) ? scanApp(root) : null;
+  if (top && !top.fromLinks) apps.push(top);
   else {
-    // a monorepo: apps/*, packages/*, or a folder like web/ beside the root package.json
-    for (const parent of [root, path.join(root, "apps"), path.join(root, "packages")]) {
+    // a monorepo, or a backend with a frontend beside it: every package.json up to three
+    // folders down (apps/web, frontend, services/site/client...) that is a web app
+    const found = [];
+    (function look(dir, depth) {
+      if (depth > 3) return;
       let kids = [];
-      try { kids = fs.readdirSync(parent, { withFileTypes: true }).filter((d) => d.isDirectory() && !SKIP_DIRS.has(d.name) && !d.name.startsWith(".")); } catch { continue; }
-      for (const k of kids) { const found = fs.existsSync(path.join(parent, k.name, "package.json")) && scanApp(path.join(parent, k.name)); if (found) apps.push(found); }
-    }
+      try { kids = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !SKIP_DIRS.has(d.name) && !d.name.startsWith(".")); } catch { return; }
+      for (const k of kids) {
+        const sub = path.join(dir, k.name);
+        if (fs.existsSync(path.join(sub, "package.json"))) { const a = scanApp(sub); if (a) { found.push(a); continue; } }
+        look(sub, depth + 1);
+      }
+    })(root, 1);
+    const real = found.filter((a) => !a.fromLinks);
+    apps.push(...(real.length ? real : found.slice(0, 2)));
+    if (!apps.length && top) apps.push(top);
   }
+  // pages a server renders (Django, Flask, Rails, Laravel), beside or instead of a JS app
+  const server = serverRoutes(root);
+  if (server) apps.push(apps.length ? { ...server, name: "Server" } : server);
   const out = [];
   for (const a of apps) {
-    const project = apps.length > 1 || a.dir !== root ? title(path.basename(a.dir)) : "App";
+    const project = a.name ?? (apps.length > 1 || a.dir !== root ? title(path.basename(a.dir)) : "App");
     const seen = new Set();
     // home first, then shallow before deep, and the 404 page last
     const rank = (r) => (r === "" ? -1 : r === "__missing_page__" ? 99 : r.split("/").length);
@@ -165,4 +251,33 @@ export function routeOfFile(file) {
   m = f.match(/(?:^|\/)src\/routes\/(?:(.*)\/)?\+(page|layout)\.svelte$/);
   if (m) return { path: clean((m[1] ?? "").split("/")), below: m[2] === "layout" };
   return null;
+}
+
+/** A path with its ids generalised, so /events/42 and /events/57 count as one page. */
+export function shapeOf(p) {
+  return p.replace(/\/+$/, "").split("/").map((s) => (/^(\d+|[0-9a-f]{8,}|[0-9a-f-]{20,}|[A-Za-z0-9_-]{22,})$/i.test(s) ? ":id" : s)).join("/") || "/";
+}
+
+/** A route as a pattern its real paths match: [id], :id, $id and generalised ids match any segment. */
+function matcher(route) {
+  const src = route.replace(/\/+$/, "").split("/").map((s) => (/^(\[.*\]|:.+|\$.+)$/.test(s) ? "[^/]+" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/");
+  return new RegExp(`^${src || ""}/?$`);
+}
+
+/**
+ * Pages the captured screens link to that nothing on the canvas or the plan covers: pages the
+ * draft and Claude missed. `screens` have `links` ([{ to, text }]) and a `name`; `covered` is
+ * every path the canvas has or plans. One per page shape, at most `max`.
+ */
+export function missingLinks(screens, covered, max = 40) {
+  const pats = covered.filter(Boolean).map((p) => matcher(p.startsWith("/") ? p : `/${p}`));
+  const seen = new Map();
+  for (const s of screens) for (const l of s.links ?? []) {
+    const to = (l.to || "").replace(/\/+$/, "") || "/";
+    if (/^\/(api|_next|static|assets|cdn-cgi)(\/|$)/.test(to) || /\.\w{2,5}$/.test(to)) continue;
+    if (pats.some((re) => re.test(to))) continue;
+    const shape = shapeOf(to);
+    if (!seen.has(shape)) seen.set(shape, { path: to, from: s.name, text: l.text || "" });
+  }
+  return [...seen.values()].slice(0, max);
 }

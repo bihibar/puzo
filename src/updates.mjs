@@ -4,7 +4,7 @@
 // The board shows these as "Update canvas" at the top of the right panel.
 import fs from "node:fs";
 import path from "node:path";
-import { draftPlan, routeOfFile } from "./routes.mjs";
+import { draftPlan, routeOfFile, missingLinks, shapeOf } from "./routes.mjs";
 import { sh } from "./repo.mjs";
 
 const UI = /\.(tsx|jsx|ts|js|vue|svelte|astro|mdx|css|scss|sass|less|html)$/;
@@ -52,6 +52,12 @@ export async function checkUpdates(root, wallDir) {
     const re = pattern(e.path);
     return !covered.some((p) => re.test(p));
   }).map((e) => ({ name: e.name, path: e.path }));
+  // and pages the captured screens link to that nothing covers
+  const seenLinks = new Set(mappedEarly?.links ?? []);
+  for (const l of missingLinks(screens.filter((s) => !s.size), [...covered, ...newPages.map((p) => p.path)])) {
+    if (seenLinks.has(shapeOf(l.path))) continue;
+    newPages.push({ name: `Linked from ${l.from}${l.text ? `: ${l.text.slice(0, 40)}` : ""}`, path: l.path });
+  }
 
   // UI files that are different now from when the canvas was made
   let changedFiles = 0;

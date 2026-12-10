@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { snapshot } from "./snapshot.mjs";
+import { missingLinks } from "./routes.mjs";
 
 const SMALL = 360;
 
@@ -298,7 +299,11 @@ export function createWall(dir, { name, projects } = {}) {
       if (phone && phoneQueue.length) await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, phoneQueue.length)) }, () => worker(phone, phoneQueue)));
       await context.close();
       await phone?.close();
-      console.log(`\n${result.captured.length} captured, ${result.failed.length} failed, ${result.skipped.length} skipped`);
+      // pages these screens link to that the list doesn't have: ones the list missed
+      const shots = desk.map((o) => { try { return JSON.parse(fs.readFileSync(path.join(root, "screens", `${o.id}.json`), "utf8")); } catch { return null; } }).filter(Boolean);
+      result.linked = missingLinks(shots, desk.map((o) => o.path || "/"));
+      for (const l of result.linked) console.log(`linked   ${l.path}: linked from ${l.from}${l.text ? ` ("${l.text.slice(0, 40)}")` : ""}, not on the list`);
+      console.log(`\n${result.captured.length} captured, ${result.failed.length} failed, ${result.skipped.length} skipped${result.linked.length ? `, ${result.linked.length} linked pages not on the list` : ""}`);
       for (const f of result.skipped) console.log(`skipped  ${f}`);
       return result;
     },

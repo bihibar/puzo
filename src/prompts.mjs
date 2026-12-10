@@ -63,7 +63,7 @@ await wall.captureAll(browser, screens, {
 await browser.close();
 \`\`\`
 
-Run it with \`node .puzo/capture.mjs\`. It prints \`captured\`, \`empty\`, \`failed\` and \`skipped\` lines. An \`empty\` screen loaded but showed nothing for 10 seconds: usually the app's API or backend isn't running, or the page needs sign-in or data. Start what it needs, or give it a \`setup\` that waits for its content, and capture it again. Fix only what failed or came out empty (usually a \`setup\` step or a path) and run it again; screens already captured are simply captured again, which is fine. If the same screen fails three times, mark it \`skip\` with the reason and move on.
+Run it with \`node .puzo/capture.mjs\`. It prints \`captured\`, \`empty\`, \`failed\` and \`skipped\` lines. An \`empty\` screen loaded but showed nothing for 10 seconds: usually the app's API or backend isn't running, or the page needs sign-in or data. Start what it needs, or give it a \`setup\` that waits for its content, and capture it again. A \`linked\` line is a page one of the captured screens links to that isn't on your list: add it to the list (one example for a page with an id) unless it isn't a screen of this app (a file, an external site, a redirect), and capture again. Fix only what failed or came out empty (usually a \`setup\` step or a path) and run it again; screens already captured are simply captured again, which is fine. If the same screen fails three times, mark it \`skip\` with the reason and move on.
 
 ## Signing in
 
