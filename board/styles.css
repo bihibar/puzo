@@ -892,3 +892,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 a.size-option { text-decoration: none; }
 a.size-option[aria-disabled] { opacity: 0.45; pointer-events: none; }
 .brand-mark { width: 22px; height: auto; border-radius: 0; background: none; fill: var(--accent); }
+
+/* a frame's name fades out once the frame is too narrow on screen to hold it, as in Figma,
+   rather than being cut to "H…"; --fw is the frame's width, --z the zoom */
+.frame > .frame-name { opacity: clamp(0, calc((var(--fw) * var(--z) - 56) / 24), 1); }

@@ -12,7 +12,8 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
       if (u.startsWith("data:") || u.startsWith("#")) return m;
       try { return `url("${new URL(u, base).href}")`; } catch { return m; }
     });
-    for (const sh of document.styleSheets) {
+    // stylesheets in the page, and ones a library attached straight to the document
+    for (const sh of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) {
       // url() in a stylesheet is relative to the stylesheet, not the page (fonts live next to the CSS)
       try { css.push(inSheet([...sh.cssRules].map((r) => r.cssText).join("\n"), sh.href || location.href)); }
       catch { if (sh.href) css.push(`@import url("${sh.href}");`); }

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type CSSProperties } from "react";
 import type { Layout, Frame } from "./layout";
 import { Spacing } from "./Ruler";
 import type { Box } from "./tweaks";
@@ -428,11 +428,12 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
   onOpen: () => void; onClick: (e: ReactMouseEvent<HTMLElement>) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  const [blank, setBlank] = useState(false);
   // a screen that was a placeholder a moment ago arrives with a short fade
   const was = useRef(f.s.status);
   const [fresh, setFresh] = useState(false);
   useEffect(() => { if (was.current && !f.s.status) setFresh(true); was.current = f.s.status; }, [f.s.status]);
-  const isLive = tier === "live" && !f.s.status && !after;
+  const isLive = tier === "live" && !f.s.status && !after && !blank;
   useEffect(() => {
     if (!isLive) { setLoaded(false); return; }
     return () => onDoc(f.s.id, null);
@@ -440,7 +441,7 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
   const img = tier === "small" ? "small" : "preview";
   if (f.s.status) return <Placeholder f={f} idx={idx} onOpen={onOpen} />;
   return (
-    <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} data-fresh={fresh || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+    <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} data-fresh={fresh || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h, "--fw": f.w } as CSSProperties}>
       <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom (with the comment tool: comment on the whole page) · double-click to open in the app">
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{f.s.size === "phone" && <span className="frame-n">Phone</span>}{n > 0 && <span className="frame-n">{n} open</span>}
         {stale && !after && <span className="frame-stale" title="Its code changed since this screen was captured. Update the canvas to see it as it is now.">Changed</span>}
@@ -450,7 +451,13 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
         {tier !== "none" && !(isLive && loaded) && <img key={after ? "after" : "before"} src={after ? `${after}/${f.s.id}.preview.jpg` : `/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />}
         {isLive && (
           <iframe title={f.s.name} src={`/wall/snaps/${f.s.id}.html`} data-loaded={loaded || undefined}
-            onLoad={(e) => { const el = e.currentTarget; onDoc(f.s.id, el.contentDocument); setLoaded(true); onLive(el, f.s.id); }} />
+            onLoad={(e) => {
+              const el = e.currentTarget;
+              // a copy that renders nothing (an app that hides itself until its scripts run, say)
+              // must not cover the screenshot: keep the picture, and say why
+              if (el.contentDocument && looksBlank(el.contentDocument)) { setBlank(true); return; }
+              onDoc(f.s.id, el.contentDocument); setLoaded(true); onLive(el, f.s.id);
+            }} />
         )}
       </div>
     </div>
@@ -463,7 +470,7 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
  */
 function Placeholder({ f, idx, onOpen }: { f: Frame; idx: number; onOpen: () => void }) {
   if (f.s.status === "proposed") return (
-    <div className="frame frame-placeholder frame-proposed" data-frame={f.s.id} data-status="proposed" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
+    <div className="frame frame-placeholder frame-proposed" data-frame={f.s.id} data-status="proposed" style={{ left: f.x, top: f.y, width: f.w, height: f.h, "--fw": f.w } as CSSProperties}
       aria-label={`New page: ${f.s.name}`}>
       <span className="frame-name" aria-hidden><span className="frame-idx">New</span><span>{f.s.name}</span></span>
       <div className="frame-body" onClick={onOpen} role="button" tabIndex={-1}>
@@ -478,7 +485,7 @@ function Placeholder({ f, idx, onOpen }: { f: Frame; idx: number; onOpen: () => 
   );
   const waiting = f.s.status === "planned" || f.s.status === "capturing";
   return (
-    <div className="frame frame-placeholder" data-frame={f.s.id} data-status={f.s.status} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
+    <div className="frame frame-placeholder" data-frame={f.s.id} data-status={f.s.status} style={{ left: f.x, top: f.y, width: f.w, height: f.h, "--fw": f.w } as CSSProperties}
       aria-label={waiting ? `${f.s.name}: being captured` : `${f.s.name}: not captured. ${f.s.reason ?? ""}`}>
       <span className="frame-name" aria-hidden>
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>
@@ -607,4 +614,26 @@ function Minimap({ lay, view, host, hook, onPan }: {
       <div ref={box} className="minimap-view" />
     </div>
   );
+}
+
+/** True when a captured page draws nothing a person would see: no visible text, image or icon. */
+function looksBlank(doc: Document) {
+  const body = doc.body;
+  if (!body) return true;
+  const view = doc.defaultView;
+  const visible = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    if (typeof el.checkVisibility === "function") return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const cs = view?.getComputedStyle(el);
+    return !cs || (cs.visibility !== "hidden" && cs.opacity !== "0");
+  };
+  let checked = 0;
+  for (const el of body.querySelectorAll("img, svg, video, canvas, input, button, a, h1, h2, h3, p, span, div, li, td, label")) {
+    if (++checked > 4000) return false; // a big page: assume it drew something
+    const media = /^(IMG|svg|VIDEO|CANVAS|INPUT)$/.test(el.tagName);
+    const text = !media && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+    if ((media || text) && visible(el)) return false;
+  }
+  return true;
 }
