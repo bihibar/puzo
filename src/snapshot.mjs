@@ -47,20 +47,24 @@ export async function snapshot(page, file, assetsDir, assetsUrl = "/assets") {
   });
   let out = html;
   const map = JSON.parse(fs.existsSync(path.join(assetsDir, "map.json")) ? fs.readFileSync(path.join(assetsDir, "map.json"), "utf8") : "{}");
+  // Download what isn't saved yet, eight at a time.
+  const todo = urls.filter((u) => /^https?:/.test(u) && !map[u]);
+  async function fetchOne(u) {
+    try {
+      const r = await page.request.get(u, { timeout: 20000 });
+      if (!r.ok()) return;
+      const buf = await r.body();
+      const ext = (path.extname(new URL(u).pathname).split("?")[0] || "").slice(0, 6) || ({ "image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "font/woff2": ".woff2" }[r.headers()["content-type"]?.split(";")[0]] || "");
+      const name = crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16) + ext;
+      fs.writeFileSync(path.join(assetsDir, name), buf);
+      map[u] = name;
+    } catch { /* left pointing at the original address */ }
+  }
+  await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => { for (let u = todo.shift(); u; u = todo.shift()) await fetchOne(u); }));
   for (const u of urls) {
     if (!/^https?:/.test(u)) continue;
-    let name = map[u];
-    if (!name) {
-      try {
-        const r = await page.request.get(u, { timeout: 20000 });
-        if (!r.ok()) continue;
-        const buf = await r.body();
-        const ext = (path.extname(new URL(u).pathname).split("?")[0] || "").slice(0, 6) || ({ "image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "font/woff2": ".woff2" }[r.headers()["content-type"]?.split(";")[0]] || "");
-        name = crypto.createHash("sha1").update(buf).digest("hex").slice(0, 16) + ext;
-        fs.writeFileSync(path.join(assetsDir, name), buf);
-        map[u] = name;
-      } catch { continue; }
-    }
+    const name = map[u];
+    if (!name) continue;
     out = out.split(u).join(`${assetsUrl}/${name}`);
     const amp = u.replace(/&/g, "&amp;"); if (amp !== u) out = out.split(amp).join(`${assetsUrl}/${name}`);
   }

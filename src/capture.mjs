@@ -4,6 +4,14 @@
 //   const wall = createWall("./wall", { name: "My app" });
 //   await wall.shot(page, { project: "Student", topic: "Home", name: "Home" });
 //
+// Or hand it the whole list and let it do the visiting, several pages at a time:
+//
+//   await wall.captureAll(browser, screens, { base: "http://localhost:3000" });
+//
+// The list is also the wall's plan (plan.json): the board shows every planned screen at once,
+// as a placeholder, and fills each one in as it is captured. A screen that can't be captured
+// stays on the board with the reason, so nothing goes missing without a word.
+//
 // Each screen is a screenshot, a small thumbnail and (by default) an HTML snapshot of the page,
 // so notes can be pinned to real elements later. Screens are separate files, so several scripts
 // can fill one wall at the same time.
@@ -13,6 +21,55 @@ import crypto from "node:crypto";
 import { snapshot } from "./snapshot.mjs";
 
 const SMALL = 360;
+
+/** A screen's id, from where it sits on the wall. The board and the server work it out the same way. */
+export const idOf = (o) => crypto.createHash("sha1").update([o.project, o.topic, o.name].join("\u0000")).digest("hex").slice(0, 12);
+
+// Dev-only overlays that aren't part of the product: Next.js, Vite, webpack, React Query devtools.
+const DEV_OVERLAYS = "nextjs-portal, vite-error-overlay, #webpack-dev-server-client-overlay, .tsqd-parent-container, [data-nextjs-toast]{display:none!important}";
+
+/**
+ * After a resize: two frames (layout and paint have run) and a short pause for anything that
+ * reacts to the new size. `ms` overrides the pause, for pages that animate on resize.
+ */
+async function settled(page, ms = 150) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  if (ms) await page.waitForTimeout(ms);
+}
+
+/**
+ * Waits until the page has had no requests in flight for `quiet` ms, or `max` ms have passed.
+ * Playwright's "networkidle" always waits 500ms and sits out its whole timeout on pages that
+ * poll; this ends as soon as the page is actually quiet. Long-lived connections (websockets,
+ * event streams, dev-server reloads) don't count, since they never finish.
+ */
+function trackRequests(page) {
+  let inflight = 0, last = Date.now();
+  const longLived = (r) => ["websocket", "eventsource"].includes(r.resourceType()) || /_next\/webpack-hmr|__vite_ping|\/hot-update|sockjs/.test(r.url());
+  page.on("request", (r) => { if (!longLived(r)) { inflight++; last = Date.now(); } });
+  const done = (r) => { if (!longLived(r)) { inflight = Math.max(0, inflight - 1); last = Date.now(); } };
+  page.on("requestfinished", done); page.on("requestfailed", done);
+  return async function quiet({ quiet = 300, max = 4000 } = {}) {
+    const start = Date.now();
+    while (Date.now() - start < max) {
+      if (inflight === 0 && Date.now() - last >= quiet) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+}
+
+/** Playwright's error as a sentence a person can act on, keeping the original when it's unfamiliar. */
+function plainly(error) {
+  const m = String(error?.message || error).replace(/\u001b\[[\d;]*m|\[\d+m/g, "");
+  if (/ERR_CONNECTION_REFUSED|ECONNREFUSED/.test(m)) return "The app wasn't answering at its address. Is the dev server running?";
+  if (/page\.goto: Timeout/.test(m)) return "The page didn't finish loading in time.";
+  if (/locator\.\w+: Timeout|waiting for (locator|getBy)/.test(m)) {
+    const what = m.match(/waiting for (.+)/)?.[1]?.split("\n")[0];
+    return `A step to reach this screen timed out${what ? `: couldn't find ${what.slice(0, 120)}` : "."}`;
+  }
+  if (/net::ERR_/.test(m)) return `The page couldn't be opened (${m.match(/net::ERR_\w+/)[0]}).`;
+  return m.split("\n")[0].slice(0, 200);
+}
 
 export function createWall(dir, { name, projects } = {}) {
   const root = path.resolve(dir);
@@ -26,7 +83,6 @@ export function createWall(dir, { name, projects } = {}) {
   fs.writeFileSync(cfgFile, JSON.stringify({ name: "Puzo", projects: [], ...cfg }, null, 2));
   let seq = 0;
   const next = () => Date.now() * 1000 + (seq++ % 1000);
-  const idOf = (o) => crypto.createHash("sha1").update([o.project, o.topic, o.name].join("\u0000")).digest("hex").slice(0, 12);
 
   // Many apps scroll inside a panel rather than the page, so a plain full-page shot cuts off.
   // This grows the viewport to fit the tallest scroll area for the shot, then puts it back.
@@ -53,6 +109,13 @@ export function createWall(dir, { name, projects } = {}) {
     return Buffer.from(b64, "base64");
   }
 
+  // The plan sits beside the screens; the server reads it for the board (see loadWall).
+  function writePlan(entries) {
+    const file = path.join(root, "plan.json");
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ at: Date.now(), screens: entries }, null, 1));
+    fs.renameSync(`${file}.tmp`, file);
+  }
+
   function write(meta) {
     fs.writeFileSync(path.join(root, "screens", `${meta.id}.json`), JSON.stringify(meta, null, 1));
     return meta;
@@ -73,11 +136,10 @@ export function createWall(dir, { name, projects } = {}) {
       let h = vp.height;
       if (o.fullPage !== false) {
         h = await expand(page);
-        if (h !== vp.height) { await page.setViewportSize({ width: vp.width, height: h }); await page.waitForTimeout(o.settle ?? 900); }
+        if (h !== vp.height) { await page.setViewportSize({ width: vp.width, height: h }); await settled(page, o.settle); }
       }
       try {
         await page.screenshot({ path: path.join(root, "screens", `${id}.png`) });
-        await page.screenshot({ path: path.join(root, "screens", `${id}.thumb.jpg`), type: "jpeg", quality: 72, scale: "css", clip: { x: 0, y: 0, width: vp.width, height: Math.min(h, Math.round(vp.width * 0.68)) } });
         // the whole frame at 1x, and a small copy the wall can show hundreds of at once
         const preview = await page.screenshot({ type: "jpeg", quality: 74, scale: "css" });
         fs.writeFileSync(path.join(root, "screens", `${id}.preview.jpg`), preview);
@@ -93,11 +155,81 @@ export function createWall(dir, { name, projects } = {}) {
         w: vp.width, h, dpr, snapshot: o.snapshot !== false, order: o.order ?? next(), at: Date.now(),
       });
     },
+    /**
+     * Writes the plan: every screen the wall should have. The board shows them straight away
+     * and fills each in as it lands. `captureAll` writes it too, so calling this is only needed
+     * to show the plan before the capture starts.
+     * @param list [{ project, topic, name, path?, skip? }] in the order a person meets them
+     */
+    plan(list) {
+      writePlan(list.map((o, i) => ({ id: o.id || idOf(o), project: o.project, topic: o.topic, name: o.name, path: o.path || "", status: o.skip ? "skipped" : "planned", reason: o.skip || "", order: i + 1 })));
+    },
+
+    /**
+     * Visits and captures every screen in `list`, `concurrency` pages at a time, in one browser
+     * context (so a sign-in done in `prepare` carries over). Each entry:
+     *   { project, topic, name, path, setup?(page), skip?: "why it can't be captured" }
+     * `path` is opened on `base`; `setup` then puts the page into the state to capture (click a
+     * tab, open a dialog, fill a form). A screen that fails is tried once more, then left on the
+     * plan with the error as its reason. Returns { captured, failed, skipped }.
+     */
+    async captureAll(browser, list, { base = "", concurrency = 4, viewport = { width: 1440, height: 900 }, prepare, settle = 400, timeout = 30000 } = {}) {
+      const items = list.map((o, i) => ({ ...o, id: o.id || idOf(o), order: i + 1 }));
+      const plan = items.map((o) => ({ id: o.id, project: o.project, topic: o.topic, name: o.name, path: o.path || "", status: o.skip ? "skipped" : "planned", reason: o.skip || "", order: o.order }));
+      writePlan(plan);
+      const mark = (id, status, reason = "") => { const e = plan.find((x) => x.id === id); if (e) { e.status = status; e.reason = reason; writePlan(plan); } };
+
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript((css) => {
+        addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = css; document.head.append(st); });
+      }, DEV_OVERLAYS);
+      if (prepare) { const p = await context.newPage(); await prepare(p); await p.close(); }
+
+      const result = { captured: [], failed: [], skipped: items.filter((o) => o.skip).map((o) => `${o.project} › ${o.topic} › ${o.name}: ${o.skip}`) };
+      const queue = items.filter((o) => !o.skip);
+      async function one(page, o) {
+        await page.goto(new URL(o.path || "/", base || "http://localhost").href, { waitUntil: "load", timeout });
+        // Most pages go quiet within a moment; some (polling) never do, so this gives up at 4s.
+        await page.__puzoQuiet();
+        if (o.setup) { await o.setup(page); await page.__puzoQuiet({ max: 3000 }); }
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(settle);
+        await this_.shot(page, { project: o.project, topic: o.topic, name: o.name, caption: o.caption, topicCaption: o.topicCaption, meta: o.meta, id: o.id, order: o.order });
+      }
+      const this_ = this;
+      async function worker() {
+        const page = await context.newPage();
+        page.__puzoQuiet = trackRequests(page);
+        for (let o = queue.shift(); o; o = queue.shift()) {
+          mark(o.id, "capturing");
+          let error = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try { await one(page, o); error = null; break; } catch (e) { error = e; }
+          }
+          const where = `${o.project} › ${o.topic} › ${o.name}`;
+          if (error) {
+            const reason = plainly(error);
+            mark(o.id, "failed", reason); result.failed.push(`${where}: ${reason}`);
+            console.log(`failed   ${where}: ${reason}`);
+          } else {
+            mark(o.id, "done"); result.captured.push(where);
+            console.log(`captured ${where}`);
+          }
+        }
+        await page.close();
+      }
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
+      await context.close();
+      console.log(`\n${result.captured.length} captured, ${result.failed.length} failed, ${result.skipped.length} skipped`);
+      for (const f of result.skipped) console.log(`skipped  ${f}`);
+      return result;
+    },
+
     /** Add a screen from an image file you already have (no element picking; notes pin to areas). */
     addImage(file, o) {
       const id = o.id || idOf(o);
       fs.copyFileSync(file, path.join(root, "screens", `${id}.png`));
-      for (const v of ["thumb.jpg", "preview.jpg", "small.jpg"]) fs.copyFileSync(file, path.join(root, "screens", `${id}.${v}`));
+      for (const v of ["preview.jpg", "small.jpg"]) fs.copyFileSync(file, path.join(root, "screens", `${id}.${v}`));
       const buf = fs.readFileSync(file);
       const w = buf.readUInt32BE(16), hh = buf.readUInt32BE(20); // PNG header
       const dpr = o.dpr || 1;

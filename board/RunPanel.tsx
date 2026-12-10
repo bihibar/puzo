@@ -103,3 +103,77 @@ export function EmptyWall({ canRun, status, busy, onMap }: { canRun: boolean; st
     </div>
   );
 }
+
+/**
+ * Roughly how long is left, from how fast screens have been landing. Says nothing until two
+ * have, and rounds so it doesn't flicker.
+ */
+function useEstimate(progress: { total: number; done: number } | null, recent: { at: number }[]) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (!progress) return; const t = setInterval(() => setNow(Date.now()), 2000); return () => clearInterval(t); }, [progress]);
+  if (!progress || recent.length < 2 || progress.done >= progress.total) return null;
+  const first = Math.min(...recent.map((r) => r.at));
+  const each = (now - first) / Math.max(1, recent.length - 1);
+  const secs = Math.max(5, Math.round((each * (progress.total - progress.done)) / 1000));
+  return secs < 50 ? `about ${Math.ceil(secs / 10) * 10}s left` : `about ${Math.round(secs / 60) || 1} min left`;
+}
+
+/**
+ * Mapping, as it happens: a slim bar over the canvas while the screens fill in below it.
+ * The canvas shows the work itself (placeholders turning into screens); this says how far it
+ * has got, what Claude is doing right now, and lets you stop it.
+ */
+export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onDismiss, onShowMissed, onOpen }: {
+  run: Run; progress: { total: number; done: number; failed: number; started?: boolean } | null; error: string | null;
+  /** Screens captured in this run, newest first, with when they landed. */
+  recent: { id: string; name: string; at: number }[];
+  onCancel: () => void; onRetry: () => void; onDismiss: () => void;
+  /** Takes the canvas to the first screen that couldn't be captured. */
+  onShowMissed: () => void;
+  onOpen: (screenId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const running = run.status === "running";
+  const left = useEstimate(running ? progress : null, recent);
+  const now = run.activity.at(-1)?.text;
+  const count = progress ? `${progress.done} of ${plural(progress.total, "screen")}` : null;
+  const title =
+    running ? (progress?.started ? `Capturing ${count}` : progress ? `Found ${plural(progress.total, "screen")}` : "Finding your screens")
+    : run.status === "cancelled" ? `Stopped${progress ? ` · ${count} captured` : ""}`
+    : run.status === "failed" ? "Claude couldn't finish mapping"
+    : progress ? `${count} captured` : `${plural(run.screens ?? 0, "screen")} captured`;
+  const missed = !running && progress && progress.failed > 0
+    ? `${progress.failed} couldn't be captured` : null;
+
+  return (
+    <aside className="map-status" data-feedback-toolbar data-status={run.status} aria-live="polite">
+      <div className="map-status-row">
+        <span className="run-mark">{running ? <span className="spinner" /> : <Icon name={run.status === "done" ? "check" : "x"} size={14} />}</span>
+        <div className="map-status-text">
+          <strong>{title}</strong>
+          {running && now && <span className="map-status-now" key={now}>{now}</span>}
+          {!running && missed && <span>{missed}</span>}
+          {run.status === "failed" && run.error && <span className="run-error">{run.error}</span>}
+          {error && <span className="run-error">{error}</span>}
+        </div>
+        {recent.length > 0 && (
+          <span className="map-film" aria-label="Latest screens">
+            {recent.slice(0, 3).reverse().map((s) => (
+              <button key={s.id} onClick={() => onOpen(s.id)} title={s.name} aria-label={`Show ${s.name}`}><img src={`/wall/screens/${s.id}.small.jpg`} alt="" /></button>
+            ))}
+          </span>
+        )}
+        {running && (left ? <span className="run-time">{left}</span> : <Elapsed since={run.startedAt} />)}
+        {progress && running && <span className="map-meter" aria-hidden><span style={{ transform: `scaleX(${progress.total ? progress.done / progress.total : 0})` }} /></span>}
+        <div className="map-status-actions">
+          {missed && <button className="ghost" onClick={onShowMissed}>Show</button>}
+          {!running && run.report && <button className="ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Report</button>}
+          {running && <button className="ghost" onClick={onCancel}>Stop</button>}
+          {(run.status === "failed" || run.status === "cancelled") && <button className="ghost" onClick={onRetry}>Try again</button>}
+          {!running && <button className="ghost" onClick={onDismiss}>Done</button>}
+        </div>
+      </div>
+      {open && run.report && <pre className="map-report">{run.report}</pre>}
+    </aside>
+  );
+}

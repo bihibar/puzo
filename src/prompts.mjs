@@ -3,31 +3,40 @@
 /**
  * Asks Claude Code to find the app's screens and capture them into the wall.
  * `capture` is the absolute path of puzo's capture module; Playwright is already installed in .puzo/.
+ *
+ * Two things matter to the person watching: that it's quick, and that no screen goes missing
+ * without a word. So the work is split: first the full list of screens (the board shows it at
+ * once, as placeholders), then one script that captures them, several at a time, through the
+ * capture module. Claude lists screens; it doesn't hand-write a browser script.
  */
-export function mapPrompt({ name, capture }) {
+export function mapPrompt({ name, capture, draft = 0 }) {
   return `# Capture this app's screens for Puzo
 
-You are in the root of a web app's repository. Puzo shows every screen of an app side by side so people can mark up what should change. Your job is to capture those screens. Nothing has been captured yet.
+You are in the root of a web app's repository. Puzo shows every screen of an app side by side so people can mark up what should change. Capture those screens. Someone is watching the board fill in while you work, so be quick and be complete.
 
-## What to produce
+## Step 1: list every screen, then write the plan straight away
+${draft ? `
+A first draft is already in \`.puzo/wall/plan.json\`: ${draft} routes read from the route files. The board is showing them now. Start from it: check each entry against the code, give it the name the product uses, replace dynamic segments (\`[id]\`, \`:id\`, \`$id\`) with a real example, drop anything that isn't a screen (redirects, API routes), and add what the files can't show (below). Then write the plan back.
+` : ""}
+Read the router first: the pages/app directory, the route config, and the navigation components. Don't read the rest of the codebase. List every screen a person can reach, including:
 
-1. \`.puzo/capture.mjs\`: a Playwright script that visits each screen and saves it with Puzo's capture helper.
-2. A filled wall: run the script so \`.puzo/wall/screens/\` has one entry per screen.
+- every route, including ones behind sign-in, settings, admin and account pages;
+- for a route with parameters, one real example;
+- states that look clearly different and matter: empty states, a dialog or sheet that is a step of its own, each step of a multi-step flow, the 404 page.
 
-## Rules
+As soon as you have the list (within a few minutes), write it to \`.puzo/wall/plan.json\`, before writing any script. The board shows these as placeholders right away:
 
-1. Write only inside \`.puzo/\`. Do not change the app's source, config, dependencies, lockfile or env files. If a screen can't be reached without changing the app, skip it and say why.
-2. Work out the screens from the code, not by guessing: read the router or the pages/app directory, and the navigation components.
-3. Work out how to run the app from \`package.json\` (or its equivalent). If something already answers on the dev server's port, use it and leave it running. Otherwise start the dev server in the background, wait until it answers, and stop it when you're finished.
-4. Capture each distinct screen once. For a route with parameters, pick one real example. For a flow with steps, capture each step that looks different.
-5. If a screen needs sign-in, seeded data or a service you don't have, don't invent credentials and don't fake the screen. Skip it and report it.
-6. Wait for the screen to be finished before each shot: network idle, fonts loaded, no spinners or skeletons.
-7. Name things the way the product does. \`project\` is the app or its area (for example "Marketing", "App", "Admin"), \`topic\` is the feature (for example "Onboarding", "Settings"), \`name\` is the screen. Keep the order a person would meet them in.
-8. If the script fails, read the error, fix the script and run it again. Keep going while each run gets further than the last. If the same screen fails three times, skip that screen and report it.
+\`\`\`json
+{ "screens": [
+  { "project": "App", "topic": "Onboarding", "name": "Sign up", "path": "/sign-up" }
+] }
+\`\`\`
 
-## The script
+\`project\` is the app or its area ("Marketing", "App", "Admin"), \`topic\` is the feature ("Onboarding", "Settings"), \`name\` is the screen as the product names it. Keep the order a person would meet them in. Don't leave a screen off the plan because it looks hard to reach: put it on, and if it can't be captured, mark it skipped with the reason (below).
 
-Playwright is installed in \`.puzo/node_modules\`, with Chromium. Start from this and keep it simple:
+## Step 2: capture them all with one script
+
+Write \`.puzo/capture.mjs\` from this template. Puzo's \`captureAll\` does the visiting, waiting, retrying and saving, four pages at a time. Only fill in the list, plus \`setup\` for states and \`prepare\` for sign-in:
 
 \`\`\`js
 import { chromium } from "playwright";
@@ -36,32 +45,50 @@ import { createWall } from ${JSON.stringify(capture)};
 const BASE = process.env.PUZO_BASE_URL || "http://localhost:3000"; // the dev server's address
 const wall = createWall(new URL("./wall", import.meta.url).pathname, { name: ${JSON.stringify(name)} });
 
+const screens = [
+  { project: "App", topic: "Home", name: "Home", path: "/" },
+  // A state, not a URL: open the path, then put the page into the state.
+  { project: "App", topic: "Settings", name: "Delete account dialog", path: "/settings",
+    setup: async (page) => { await page.getByRole("button", { name: "Delete account" }).click(); await page.getByRole("dialog").waitFor(); } },
+  // On the plan but can't be captured: say why.
+  { project: "App", topic: "Billing", name: "Checkout", path: "/checkout", skip: "Needs a live Stripe account" },
+];
+
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-
-async function shot(path, where) {
-  await page.goto(BASE + path, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
-  await wall.shot(page, where);
-}
-
-await shot("/", { project: "App", topic: "Home", name: "Home" });
-// ...one call per screen. Click or fill between shots when a screen is a state, not a URL,
-// then call wall.shot(page, { project, topic, name }) directly.
-
+await wall.captureAll(browser, screens, {
+  base: BASE,
+  // Runs once before the captures, in the same browser session. Sign in here if screens need it.
+  // prepare: async (page) => { ... },
+});
 await browser.close();
 \`\`\`
 
-Run it with \`node .puzo/capture.mjs\`.
+Run it with \`node .puzo/capture.mjs\`. It prints \`captured\`, \`failed\` and \`skipped\` lines. Fix only what failed (usually a \`setup\` step or a path) and run it again; screens already captured are simply captured again, which is fine. If the same screen fails three times, mark it \`skip\` with the reason and move on.
+
+## Signing in
+
+Screens behind sign-in are part of the app, so try to reach them, on the local dev server only:
+
+1. Look for a ready-made way in: test or demo credentials in the README, \`.env.example\`, seed scripts or test fixtures, or a dev-only sign-in.
+2. Otherwise, if the app lets anyone sign up, sign up through its own sign-up form in \`prepare\`, with a throwaway address like \`puzo-${Date.now().toString(36)}@example.com\` and a long random password.
+3. If neither works (invite-only, email verification, a third-party login), mark those screens \`skip\` with the reason.
+
+Never sign in to anything that isn't this app on localhost, and never use real people's accounts.
+
+## Rules
+
+1. Write only inside \`.puzo/\`. Do not change the app's source, config, dependencies, lockfile or env files.
+2. Work out how to run the app from \`package.json\`. If something already answers on the dev server's port, use it and leave it running. Otherwise start the dev server in the background, wait until it answers, and stop it when you're finished.
+3. Don't invent screens, and don't fake one by rendering something the app doesn't show.
 
 ## Report
 
 When you're done, reply with:
 
-- each screen captured, as \`project › topic › name\`;
-- each screen skipped, with the reason;
-- how the app was started (the command and the address).
+- how many screens were captured, out of how many on the plan;
+- each screen skipped or failed, with the reason;
+- how the app was started (the command and the address), and how you signed in, if you did.
 
-Only say a screen was captured if the script ran and saved it.
+Only say a screen was captured if the script printed \`captured\` for it.
 `;
 }

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RunError } from "./runs.mjs";
+import { idOf } from "./capture.mjs";
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const VERSION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")).version;
@@ -20,9 +21,28 @@ export function loadWall(dir) {
   const sdir = path.join(dir, "screens");
   const screens = fs.existsSync(sdir) ? fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(sdir, f), null)).filter(Boolean) : [];
   screens.sort((a, b) => a.order - b.order);
+  // The plan (capture.mjs writes it) lists every screen the wall should have. The ones that
+  // haven't landed are sent as `planned`, so the board can show them while they're captured,
+  // or show why they couldn't be.
+  const have = new Set(screens.map((x) => x.id));
+  const plan = readJSON(path.join(dir, "plan.json"), { screens: [] });
+  const planned = (Array.isArray(plan.screens) ? plan.screens : [])
+    .filter((e) => e && e.project && e.topic && e.name)
+    .map((e, i) => ({ ...e, id: e.id || idOf(e), order: e.order ?? i + 1 }))
+    .filter((e) => !have.has(e.id) && e.status !== "done")
+    .map((e) => ({ id: e.id, project: e.project, topic: e.topic, name: e.name, caption: "", topicCaption: "", url: e.path || "", meta: {}, w: 1440, h: 900, dpr: 1, snapshot: false, order: e.order, status: e.status || "planned", reason: e.reason || "" }));
   const order = [...(cfg.projects || [])];
-  for (const s of screens) if (!order.includes(s.project)) order.push(s.project);
-  return { name: cfg.name || path.basename(dir), dir, projects: order, screens };
+  for (const s of [...screens, ...planned]) if (!order.includes(s.project)) order.push(s.project);
+  // how far the plan has got, for the board's progress line
+  const all = Array.isArray(plan.screens) ? plan.screens : [];
+  const progress = all.length ? {
+    total: all.length,
+    done: all.filter((e) => e.status === "done" || have.has(e.id || idOf(e))).length,
+    failed: planned.filter((e) => e.status === "failed" || e.status === "skipped").length,
+    // nothing is being captured yet: the list is still being worked out
+    started: all.some((e) => e.status && e.status !== "planned"),
+  } : null;
+  return { name: cfg.name || path.basename(dir), dir, projects: order, screens, planned, progress };
 }
 
 const LOCAL = /^(localhost|127\.0\.0\.1)$/;

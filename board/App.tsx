@@ -15,12 +15,12 @@ import { Icon, type IconName } from "./icons";
 import { layout } from "./layout";
 import { boxOf, buildPrompt, entries, isResolved } from "./prompt";
 import { useCompanion } from "./run";
-import { ClaudeSetup, EmptyWall, RunPanel } from "./RunPanel";
+import { ClaudeSetup, EmptyWall, MapStatus, RunPanel } from "./RunPanel";
 import { fetchNotes, write } from "./store";
 import { applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
 import type { VariantEdit } from "./variants";
 import { componentRoot, forceState, statesFor, type StateId } from "./states";
-import { group, type Note, type Notes, type Wall } from "./types";
+import { group, type Note, type Notes, type Screen, type Wall } from "./types";
 
 type Page = "screens" | "app" | "design";
 const pageFromHash = (): Page => (location.hash.startsWith("#/design") ? "design" : location.hash.startsWith("#/app") ? "app" : "screens");
@@ -92,7 +92,36 @@ export function App() {
   useEffect(() => { if (wall) document.title = `${wall.name} · ${page === "design" ? "Design system" : page === "app" ? "App" : "Screens"} · Puzo`; }, [wall, page]);
 
   const projects = useMemo(() => (wall ? group(wall) : []), [wall]);
-  const lay = useMemo(() => layout(projects), [projects]);
+  const mapping = companion.run?.kind === "map" && companion.run.status === "running";
+  // While Claude maps the app the wall fills in as screens land: ask for it every second and a half.
+  // It only changes (and redraws) when a screen arrives or the plan moves on.
+  useEffect(() => {
+    if (!mapping) return;
+    let last = "";
+    const t = setInterval(() => {
+      fetch("/api/wall").then((r) => r.json()).then((w: Wall) => {
+        const key = JSON.stringify([w.screens.map((x) => x.id), w.planned?.map((x) => x.id + x.status), w.progress]);
+        if (key !== last) { last = key; setWall(w); }
+      }).catch(() => { /* try again next tick */ });
+    }, 1500);
+    return () => clearInterval(t);
+  }, [mapping]);
+  // The canvas also shows what's on the plan but not captured yet. Before Claude has written a
+  // plan, a few blank pages stand in for "finding your screens".
+  const canvasProjects = useMemo(() => {
+    if (!wall) return [];
+    const planned = wall.planned ?? [];
+    const ghosts: Screen[] = mapping && !wall.screens.length && !planned.length
+      ? Array.from({ length: 6 }, (_, i) => ({ id: `ghost-${i}`, project: "Finding your screens", topic: "Reading the repository", name: "Looking for screens", caption: "", topicCaption: "", url: "", meta: {}, w: 1440, h: 900, dpr: 1, snapshot: false, order: i, status: "planned" as const }))
+      : [];
+    if (!planned.length && !ghosts.length) return projects;
+    const screens = [...wall.screens, ...planned, ...ghosts].sort((a, b) => a.order - b.order);
+    return group({ ...wall, projects: [...wall.projects, ...(ghosts.length ? ["Finding your screens"] : [])], screens });
+  }, [wall, projects, mapping]);
+  const lay = useMemo(() => layout(canvasProjects), [canvasProjects]);
+  // what this mapping run has captured, newest first, for the filmstrip in the status bar
+  const mapStart = companion.run?.kind === "map" ? companion.run.startedAt : null;
+  const recentScreens = useMemo(() => (wall && mapStart ? wall.screens.filter((s) => (s.at ?? 0) >= mapStart).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).map((s) => ({ id: s.id, name: s.name, at: s.at ?? 0 })) : []), [wall, mapStart]);
   const list = useMemo(() => (wall ? entries(wall, notes, tweaks) : []), [wall, notes, tweaks]);
   const count = list.reduce((n, e) => n + e.items.length, 0) + Object.keys(tweaks.tokens).length;
   const resolved = useMemo<Resolved[]>(() => (wall ? wall.screens.flatMap((s) => (notes[s.id] ?? []).filter(isResolved).map((n) => ({ s, n })))
@@ -393,7 +422,13 @@ export function App() {
               <button className="tool" onClick={() => setHelp({ instant: false })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="question" size={17} /></button>
             </div>
             <Toast msg={toast} onDone={() => setToast(null)} />
-            {wall.screens.length === 0 && <EmptyWall canRun={canRun} status={companion.status} busy={!!busy} onMap={() => companion.act("/api/run/map")} />}
+            {companion.run?.kind === "map" ? (
+              <MapStatus run={companion.run} recent={recentScreens} onOpen={(id) => canvas.current?.focus(id)} progress={wall.progress ?? null} error={companion.error}
+                onCancel={() => companion.act("/api/run/cancel")} onRetry={() => companion.act("/api/run/map")}
+                onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }}
+                onShowMissed={() => { const m = wall.planned?.find((x) => x.status === "failed" || x.status === "skipped"); if (m) canvas.current?.focus(m.id); }} />
+            ) : null}
+            {wall.screens.length === 0 && !mapping && !wall.planned?.length && <EmptyWall canRun={canRun} status={companion.status} busy={!!busy} onMap={() => companion.act("/api/run/map")} />}
           </>
         ) : page === "app" ? (
           <>
@@ -461,7 +496,7 @@ export function App() {
             <ClaudeSetup claude={companion.status.claude} />
           </section>
         )}
-        <RunPanel run={companion.run} error={companion.error}
+        <RunPanel run={companion.run?.kind === "map" ? null : companion.run} error={companion.run?.kind === "map" ? null : companion.error}
           onCancel={() => companion.act("/api/run/cancel")}
           onPullRequest={() => companion.act("/api/run/pr")}
           onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }} />

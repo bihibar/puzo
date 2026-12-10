@@ -14,9 +14,17 @@ export type Screen = {
   order: number;
   /** When it was captured (ms since epoch). Missing on walls made before this was recorded. */
   at?: number;
+  /** Only on a screen that is on the plan but not captured (yet): see Wall.planned. */
+  status?: "planned" | "capturing" | "failed" | "skipped";
+  reason?: string;
 };
 
-export type Wall = { name: string; dir: string; projects: string[]; screens: Screen[] };
+export type Wall = {
+  name: string; dir: string; projects: string[]; screens: Screen[];
+  /** Screens on the plan that haven't landed: being captured, or couldn't be (with the reason). */
+  planned?: Screen[];
+  progress?: { total: number; done: number; failed: number; started?: boolean } | null;
+};
 
 export type Topic = { name: string; caption: string; screens: Screen[] };
 export type Project = { name: string; topics: Topic[] };

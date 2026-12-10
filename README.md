@@ -18,7 +18,7 @@ Puzo needs [Claude Code](https://code.claude.com/docs/en/setup) to map screens a
 
 From there:
 
-1. **Map screens with Claude.** Claude Code reads the repository, finds its screens and captures them. It only writes inside `.puzo/`.
+1. **Map screens with Claude.** Puzo reads the app's route files and shows every screen it finds straight away. Claude Code checks the list, adds what files can't show (dialogs, steps, signed-in pages), and captures them four at a time. The canvas fills in as screens land, and a screen that couldn't be captured stays on the canvas with the reason. It only writes inside `.puzo/`. Mapping uses Sonnet; set `PUZO_MAP_MODEL` to use another model.
 2. **Mark them up.** Select an element to change its styles and tokens (V), leave a note on it (C), or measure and change its padding and gaps (R). Hover a pin to read it, resolve a note once it's done, and undo a delete from the message that follows it. Press `?` for every shortcut.
 3. **Start changes.** Claude Code makes the changes on a copy of your last commit, on its own branch, so the folder you are working in is never touched. **Open pull request** pushes that branch. Nothing is pushed before you ask.
 
@@ -35,7 +35,8 @@ The package is `puzo-cli` on npm, because npm refuses the name `puzo` as too clo
 | `bin/puzo.mjs` | The command. `puzo` connects a repository, `puzo open <dir>` shows a wall folder on its own. |
 | `src/server.mjs` | The local server: the board, the wall's files, and the API the board uses. |
 | `src/runs.mjs` | Runs Claude Code for "Map screens" and "Start changes". |
-| `src/capture.mjs` | `puzo-cli/capture`: save screens from a Playwright script. |
+| `src/capture.mjs` | `puzo-cli/capture`: save screens from a Playwright script, one by one (`wall.shot`) or a whole list at once (`wall.captureAll`). |
+| `src/routes.mjs` | Reads an app's route files for a first list of screens (Next.js, SvelteKit, Nuxt, Remix, Astro). |
 | `board/` | The canvas (Vite + React), built into `dist/`. |
 | `web/` | The web app (Next.js): the coming-soon page, sign-in, onboarding, projects. See `web/README.md`. |
 

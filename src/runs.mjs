@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sh } from "./repo.mjs";
 import { mapPrompt } from "./prompts.mjs";
+import { draftPlan } from "./routes.mjs";
 
 const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.mjs");
 
@@ -19,7 +20,7 @@ const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture
 // project's own scripts and read-only git.
 const SCRIPTS = ["Bash(npm run:*)", "Bash(npm test:*)", "Bash(npm ci:*)", "Bash(npm install:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(bun:*)"];
 const CHANGES = [...SCRIPTS, "Bash(npx tsc:*)", "Bash(npx eslint:*)", "Bash(npx prettier:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)"];
-const MAPPING = [...SCRIPTS, "Bash(node .puzo/capture.mjs:*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
+const MAPPING = [...SCRIPTS, "Bash(node .puzo/capture.mjs:*)", "Bash(PUZO_BASE_URL=*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
 
 const first = (s, n = 160) => { const l = String(s ?? "").trim().split("\n")[0]; return l.length > n ? `${l.slice(0, n - 1)}…` : l; };
 const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).pop() || "";
@@ -121,6 +122,18 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     end("done");
   }
 
+  // When a run ends, a screen still waiting on the plan won't be captured: say so on the board
+  // instead of leaving it shimmering.
+  function settlePlan(reason) {
+    const file = path.join(wallDir, "plan.json");
+    try {
+      const plan = JSON.parse(fs.readFileSync(file, "utf8"));
+      let changed = false;
+      for (const e of plan.screens ?? []) if (e.status === "planned" || e.status === "capturing" || !e.status) { e.status = "skipped"; e.reason = e.reason || reason; changed = true; }
+      if (changed) fs.writeFileSync(file, JSON.stringify(plan, null, 1));
+    } catch { /* no plan was written */ }
+  }
+
   async function map() {
     const dir = path.join(repo.root, ".puzo");
     // Playwright goes into .puzo/, never into the app's own dependencies. The package.json
@@ -137,8 +150,20 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
     if (!b.ok) return end("failed", `Couldn't install Chromium: ${lastLine(b.stderr)}`);
     if (run.status !== "running") return;
 
-    note("Claude is reading the repository");
-    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE }), MAPPING);
+    // A new run starts from a new plan. The route files give a first draft at once, so the board
+    // shows real placeholders while Claude reads; Claude then checks and completes it.
+    fs.rmSync(path.join(wallDir, "plan.json"), { force: true });
+    let draft = [];
+    try { draft = draftPlan(repo.root); } catch { /* no draft: Claude starts from nothing */ }
+    if (draft.length) {
+      fs.mkdirSync(wallDir, { recursive: true });
+      fs.writeFileSync(path.join(wallDir, "plan.json"), JSON.stringify({ at: Date.now(), source: "routes", screens: draft.map((e, i) => ({ ...e, status: "planned", order: i + 1 })) }, null, 1));
+      note(`Found ${draft.length} route${draft.length === 1 ? "" : "s"} in the code. Claude is checking them`);
+    } else note("Claude is reading the repository");
+    // Mapping is reading and listing, which Sonnet does quickly. PUZO_MAP_MODEL picks another.
+    const model = process.env.PUZO_MAP_MODEL || "sonnet";
+    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE, draft: draft.length }), MAPPING, model ? ["--model", model] : []);
+    settlePlan(run.status === "cancelled" ? "Mapping was stopped before this screen." : "Claude didn't get to this screen.");
     if (run.status === "cancelled") return;
     const sdir = path.join(wallDir, "screens");
     run.screens = fs.existsSync(sdir) ? fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).length : 0;

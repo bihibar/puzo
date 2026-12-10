@@ -206,7 +206,8 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
     view.current = { z, x: (el.clientWidth - lay.w * z) / 2, y: 48 };
     apply();
   }, [apply, lay]);
-  useLayoutEffect(() => { if (lay.frames.length) { moved.current = false; overview(); } }, [lay]); // eslint-disable-line react-hooks/exhaustive-deps
+  // screens landing while mapping change the layout: follow them until the person pans or zooms
+  useLayoutEffect(() => { if (lay.frames.length && !moved.current) overview(); }, [lay]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const ro = new ResizeObserver(() => { if (lay.frames.length && !moved.current) overview(); else { computeTiers(true); if (toolRef.current === "ruler") drawRulers(); } });
     ro.observe(host.current!);
@@ -290,7 +291,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
   // it first when it is too small to aim at
   const onFrameClick = useCallback((f: Frame, e: ReactMouseEvent<HTMLElement>) => {
     const px = f.w * view.current.z;
-    if (!f.s.snapshot || px < PICK_FROM_PX || !picks(toolRef.current)) { focus(f.s.id); return; }
+    if (f.s.status || !f.s.snapshot || px < PICK_FROM_PX || !picks(toolRef.current)) { focus(f.s.id); return; }
     const r = e.currentTarget.getBoundingClientRect();
     pending.current = { id: f.s.id, x: ((e.clientX - r.left) / r.width) * f.w, y: ((e.clientY - r.top) / r.height) * f.h };
     keep.current = f.s.id;
@@ -388,19 +389,24 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLiv
   onOpen: () => void; onClick: (e: ReactMouseEvent<HTMLElement>) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
-  const isLive = tier === "live";
+  // a screen that was a placeholder a moment ago arrives with a short fade
+  const was = useRef(f.s.status);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => { if (was.current && !f.s.status) setFresh(true); was.current = f.s.status; }, [f.s.status]);
+  const isLive = tier === "live" && !f.s.status;
   useEffect(() => {
     if (!isLive) { setLoaded(false); return; }
     return () => onDoc(f.s.id, null);
   }, [isLive, f.s.id, onDoc]);
   const img = tier === "small" ? "small" : "preview";
+  if (f.s.status) return <Placeholder f={f} idx={idx} onOpen={onOpen} />;
   return (
-    <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+    <div className="frame" data-frame={f.s.id} data-dim={dim || undefined} data-live={isLive || undefined} data-current={current || undefined} data-fresh={fresh || undefined} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
       <button className="frame-name" onClick={onOpen} onDoubleClick={onApp} title="Click to zoom · double-click to open in the app">
         <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>{n > 0 && <span className="frame-n">{n} open</span>}
       </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
-        {tier !== "none" && !(isLive && loaded) && <img src={`/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" />}
+        {tier !== "none" && !(isLive && loaded) && <img src={`/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />}
         {isLive && (
           <iframe title={f.s.name} src={`/wall/snaps/${f.s.id}.html`} data-loaded={loaded || undefined}
             onLoad={(e) => { const el = e.currentTarget; onDoc(f.s.id, el.contentDocument); setLoaded(true); onLive(el, f.s.id); }} />
@@ -409,3 +415,38 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, onLiv
     </div>
   );
 });
+
+/**
+ * A screen on the plan that isn't on the wall yet: a shimmering page while it is waiting or
+ * being captured, and the reason when it couldn't be captured.
+ */
+function Placeholder({ f, idx, onOpen }: { f: Frame; idx: number; onOpen: () => void }) {
+  const waiting = f.s.status === "planned" || f.s.status === "capturing";
+  return (
+    <div className="frame frame-placeholder" data-frame={f.s.id} data-status={f.s.status} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
+      aria-label={waiting ? `${f.s.name}: being captured` : `${f.s.name}: not captured. ${f.s.reason ?? ""}`}>
+      <span className="frame-name" aria-hidden>
+        <span className="frame-idx">{String(idx).padStart(2, "0")}</span><span>{f.s.name}</span>
+      </span>
+      <div className="frame-body" onClick={onOpen}>
+        {waiting ? (
+          <div className="ph-page" aria-hidden>
+            <div className="ph-bar"><span className="ph-dots"><i /><i /><i /></span><span className="ph-url">{f.s.url || "/"}</span></div>
+            <div className="ph-main">
+              <div className="ph-line ph-title" />
+              <div className="ph-line" />
+              <div className="ph-line ph-short" />
+              <div className="ph-cards"><div /><div /><div /></div>
+            </div>
+          </div>
+        ) : (
+          <div className="ph-missed">
+            <strong>Couldn't capture this screen</strong>
+            {f.s.reason && <span>{f.s.reason}</span>}
+            {f.s.url && <code>{f.s.url}</code>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

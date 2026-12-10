@@ -648,3 +648,76 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 /* what a change does is the point of the row: it wraps instead of trailing off */
 .notes .note-el { white-space: normal; overflow-wrap: anywhere; }
+
+/* ── mapping: the canvas builds itself ──────────────────────────────────────────
+   A screen on the plan shows as a blank page with a light sweeping across it, then turns into
+   the captured screen. One that couldn't be captured says why, in the frame where it would be. */
+.frame-placeholder .frame-body { overflow: hidden; background: var(--surface); cursor: default; }
+.frame-placeholder .frame-name { cursor: default; }
+.frame-placeholder[data-status="capturing"] .frame-body { box-shadow: 0 0 0 calc(2px / var(--z)) var(--accent); }
+.ph-page { position: absolute; inset: 0; display: grid; grid-template-rows: 64px 1fr; }
+.ph-bar { display: flex; align-items: center; gap: 28px; margin: 14px 24px; padding: 0 24px; border-radius: 18px; background: var(--sunken); }
+.ph-dots { display: flex; gap: 10px; }
+.ph-dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--line-strong); }
+.ph-url { overflow: hidden; color: var(--ink-3); font-size: 24px; white-space: nowrap; text-overflow: ellipsis; }
+.ph-main { display: grid; align-content: start; gap: 28px; padding: 72px 220px; }
+.ph-line { height: 22px; border-radius: 11px; background: var(--sunken); }
+.ph-title { width: 46%; height: 48px; border-radius: 16px; }
+.ph-short { width: 62%; }
+.ph-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 24px; }
+.ph-cards > div { height: 220px; border-radius: 20px; background: var(--sunken); }
+/* the sweep: one gradient moving across the whole page, so every block shimmers together */
+.ph-page::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.75) 50%, transparent 70%); transform: translateX(-100%); animation: ph-sweep 1.6s var(--ease-in-out) infinite; }
+.frame-placeholder[data-status="planned"] .ph-page::after { animation-duration: 2.4s; opacity: 0.6; }
+/* being captured: a scan line runs down the page, as if it's being photographed */
+.frame-placeholder[data-status="capturing"] .ph-page::after { inset: 0 0 auto; height: 28%; background: linear-gradient(to bottom, transparent, color-mix(in oklch, var(--accent) 10%, transparent) 85%, var(--accent) 98%, transparent); transform: translateY(-100%); animation: ph-scan 1.5s var(--ease-in-out) infinite; opacity: 1; }
+@keyframes ph-scan { to { transform: translateY(360%); } }
+.frame-placeholder[data-status="capturing"] .ph-url { color: var(--accent-text); }
+@keyframes ph-sweep { to { transform: translateX(100%); } }
+.ph-missed { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 0.6em; padding: 8%; background: repeating-linear-gradient(-45deg, var(--surface) 0 18px, var(--sunken) 18px 36px); color: var(--ink-2); font-size: clamp(26px, calc(13px / var(--z)), 64px); line-height: 1.35; text-align: center; }
+.ph-missed strong { color: var(--ink); font-weight: 600; }
+.ph-missed span { max-width: 28ch; }
+.ph-missed code { padding: 0.15em 0.5em; border-radius: 0.4em; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: 0.8em; }
+/* a screen that just landed develops onto its page, top to bottom, once its image is in */
+.frame[data-fresh] .frame-body img { clip-path: inset(0 0 100% 0); }
+.frame[data-fresh] .frame-body img[data-ready] { clip-path: inset(0); animation: develop 700ms var(--ease-out); }
+@keyframes develop { from { clip-path: inset(0 0 100% 0); filter: blur(8px); } }
+
+/* the bar over the canvas while mapping */
+.map-status { position: absolute; z-index: 26; bottom: 70px; left: 50%; display: grid; gap: 6px; width: max-content; min-width: 280px; max-width: min(440px, calc(100% - 24px)); max-height: calc(100% - 96px); padding: 6px 6px 6px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4); box-shadow: var(--shadow-2); font-size: 11.5px; transform: translateX(-50%); animation: map-in 240ms var(--ease-out); }
+@keyframes map-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+/* an undo message while the bar is up sits above it */
+.stage:has(.map-status) .undo-slot { bottom: 150px; }
+.map-status-row { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.map-status .run-mark { width: 22px; height: 22px; border-radius: 7px; }
+.map-status .run-time { font-size: 11px; }
+.map-status .run-mark { flex: none; }
+.map-status[data-status="done"] .run-mark { background: #e6f4ec; color: #1a7f4b; }
+.map-status[data-status="failed"] .run-mark { background: #fdecea; color: #c5341c; }
+.map-status-text { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.map-status-text strong { overflow: hidden; font-size: 12px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.map-status-text span { overflow: hidden; color: var(--ink-3); white-space: nowrap; text-overflow: ellipsis; }
+
+.map-status-now { animation: line-in 200ms var(--ease-out); }
+.map-status-text .run-error { white-space: normal; }
+.map-status-actions { display: flex; flex: none; gap: 2px; }
+.map-status-actions .ghost { height: 26px; padding: 0 8px; border-radius: 7px; font-size: 11.5px; }
+.map-meter { position: absolute; left: 30px; right: 0; bottom: -6px; height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); }
+.map-meter span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 500ms var(--ease-out); }
+.map-report { max-height: 240px; margin: 0; padding: 10px; overflow: auto; border-radius: 10px; background: var(--sunken); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+@media (prefers-reduced-motion: reduce) {
+  .ph-page::after { animation: none; opacity: 0; }
+  .frame[data-fresh] .frame-body img, .frame[data-fresh] .frame-body img[data-ready] { clip-path: none; animation: fade 300ms ease; }
+  .map-status, .map-status-now, .map-film img { animation: none; }
+  .frame-placeholder[data-status="capturing"] .ph-page::after { animation: none; transform: none; height: 3px; background: var(--accent); }
+  .map-meter span { transition: none; }
+}
+
+/* the latest captures, as a little stack of thumbnails in the bar */
+.map-film { display: flex; flex: none; padding-left: 6px; }
+.map-film button { display: block; width: 32px; height: 22px; margin-left: -10px; padding: 0; border: 2px solid var(--surface); border-radius: 7px; background: var(--sunken); overflow: hidden; cursor: pointer; box-shadow: 0 2px 6px -2px oklch(14.5% 0.008 326 / 0.3); transition: transform 160ms var(--ease-out); }
+.map-film button:first-child { margin-left: 0; }
+.map-film img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; animation: film-in 320ms var(--ease-out); }
+@keyframes film-in { from { opacity: 0; transform: translateY(6px) scale(0.9); } }
+@media (hover: hover) and (pointer: fine) { .map-film button:hover { transform: translateY(-2px); } }
+.map-film button:active { transform: scale(0.97); }
