@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { RunError } from "./runs.mjs";
 import { idOf } from "./capture.mjs";
 import { summary } from "./summary.mjs";
+import { isLocalUrl, localApps } from "./localapps.mjs";
 import { shareFile } from "./share.mjs";
 import { checkUpdates } from "./updates.mjs";
 
@@ -101,6 +102,9 @@ export function serve(dir, port, opts = {}) {
           appUrl: app,
           repo: repo && { name: repo.name, fullName: repo.fullName, branch: repo.branch, hasRemote: repo.hasRemote },
           wall: { name: wall.name, screens: wall.screens.length, cover: wall.screens[0]?.id ?? null },
+          // apps already running on this computer, and the one captures use (null: Claude starts one)
+          localApps: await localApps(Number(req.socket.localPort)).catch(() => []),
+          baseUrl: readJSON(path.join(dir, "puzo.json"), {}).baseUrl ?? null,
           // for the project's card: last mapped, changes waiting, Puzo's pull requests
           summary: await summary(dir, repo?.root).then((x) => ({ ...x, mappedAt: x.mappedAt ?? (Math.max(0, ...wall.screens.map((s) => s.at || 0)) || null) })).catch(() => null),
           claude: now?.claude ?? { available: false, version: null, signedIn: null },
@@ -154,6 +158,15 @@ export function serve(dir, port, opts = {}) {
         const data = JSON.parse((await body(req)).toString() || "{}");
         fs.writeFileSync(suggestionsFile, JSON.stringify(data && typeof data === "object" ? data : {}, null, 1));
         return send(res, 200, { ok: true });
+      }
+      // capture from the app the person already has running: { url } or { url: null }
+      if (p === "/api/base" && req.method === "PUT") {
+        const { url: chosen } = JSON.parse((await body(req)).toString() || "{}");
+        if (chosen != null && !isLocalUrl(chosen)) return send(res, 400, { error: "Use an address on this computer, like http://localhost:3000." });
+        const file = path.join(dir, "puzo.json"), cfg = readJSON(file, {});
+        if (chosen) cfg.baseUrl = new URL(chosen).origin; else delete cfg.baseUrl;
+        fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
+        return send(res, 200, { baseUrl: cfg.baseUrl ?? null });
       }
       // which sizes the next capture takes: { phone: true } adds phone sizes
       if (p === "/api/sizes" && req.method === "PUT") {

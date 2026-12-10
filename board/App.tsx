@@ -697,7 +697,7 @@ export function App() {
           )}
         </header>
         {canRun && companion.status?.updates && wall.screens.length > 0 && companion.run?.status !== "running" && (
-          <UpdateNotice updates={companion.status.updates} busy={!!busy} onUpdate={() => { goPage("screens"); companion.act("/api/run/update"); }} />
+          <UpdateNotice updates={companion.status.updates} status={companion.status} busy={!!busy} onUpdate={() => { goPage("screens"); companion.act("/api/run/update"); }} />
         )}
         <div className="tabs" role="tablist" aria-label="Panel">
           <button role="tab" id="tab-design" aria-selected={tab === "design"} aria-controls="panel-design" onClick={() => setTab("design")}>Design</button>

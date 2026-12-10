@@ -239,6 +239,8 @@ export function createWall(dir, { name, projects } = {}) {
       // phone sizes, when the wall asks for them (puzo.json "sizes"): each screen again at a phone's
       // width, as its own screen beside the desktop one
       const wantPhone = (sizes ?? cfgNow().sizes ?? []).includes("phone");
+      // the app the person chose to capture from wins over whatever the script says
+      if (process.env.PUZO_BASE_URL) base = process.env.PUZO_BASE_URL;
       const items = wantPhone ? [...desk, ...desk.map((o) => ({ ...o, id: `${o.id}p`, of: o.id, size: "phone", order: o.order + 0.5 }))] : desk;
       const plan = items.map((o) => ({ id: o.id, project: o.project, topic: o.topic, name: o.name, path: o.path || "", status: o.skip ? "skipped" : "planned", reason: o.skip || "", order: o.order, ...(o.size ? { size: o.size } : {}) }));
       writePlan(plan);

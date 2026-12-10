@@ -67,11 +67,20 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
   }
 
   /** Starts Claude Code in `cwd` and follows its stream. Resolves when it exits. */
-  function launch(cwd, prompt, allowed, extra = []) {
+  // the app the person already has running, if they chose one (puzo.json "baseUrl")
+  const appBase = () => { try { return JSON.parse(fs.readFileSync(path.join(wallDir, "puzo.json"), "utf8")).baseUrl || null; } catch { return null; } };
+  const useRunning = (base) => base ? `
+
+## The app is already running
+
+The person started this app themselves at ${base}, with everything it needs (its backend, its data, any sign-in). Capture from there: don't start, stop or restart a dev server or anything else, and don't change the port. Every \`node .puzo/capture.mjs\` run already gets \`PUZO_BASE_URL=${base}\`; keep \`BASE\` in the script reading it. If ${base} stops answering, say so in your report and stop.
+` : "";
+
+  function launch(cwd, prompt, allowed, extra = [], env = {}) {
     return new Promise((resolve) => {
       const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", ...allowed, ...extra];
       let buf = "", err = "";
-      try { child = spawn(claudeBin, args, { cwd, stdio: ["pipe", "pipe", "pipe"] }); }
+      try { child = spawn(claudeBin, args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } }); }
       catch (e) { return resolve({ code: 1, err: String(e?.message || e) }); }
       child.on("error", (e) => resolve({ code: 1, err: String(e?.message || e) }));
       child.stdin.on("error", () => {});
@@ -224,7 +233,8 @@ If the app can't be started here, skip this and say so in one line after the rep
       fs.writeFileSync(path.join(wallDir, "plan.json"), JSON.stringify({ at: Date.now(), source: "update", screens: entries.map((e, i) => ({ ...e, order: i + 1 })) }, null, 1));
       note(fresh.length ? `${fresh.length} new page${fresh.length === 1 ? "" : "s"} in the code. Claude is adding ${fresh.length === 1 ? "it" : "them"}` : "Claude is checking what changed");
       const model = process.env.PUZO_MAP_MODEL || "sonnet";
-      const out = await launch(repo.root, updatePrompt({ capture: CAPTURE, newPages: fresh, changedFiles: found?.changedFiles ?? 0, since: found?.since ?? null }), MAPPING, model ? ["--model", model] : []);
+      const base = appBase();
+      const out = await launch(repo.root, updatePrompt({ capture: CAPTURE, newPages: fresh, changedFiles: found?.changedFiles ?? 0, since: found?.since ?? null }) + useRunning(base), MAPPING, model ? ["--model", model] : [], base ? { PUZO_BASE_URL: base } : {});
       return finishMap(out);
     }
 
@@ -240,7 +250,8 @@ If the app can't be started here, skip this and say so in one line after the rep
     } else note("Claude is reading the repository");
     // Mapping is reading and listing, which Sonnet does quickly. PUZO_MAP_MODEL picks another.
     const model = process.env.PUZO_MAP_MODEL || "sonnet";
-    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE, draft: draft.length }), MAPPING, model ? ["--model", model] : []);
+    const base = appBase();
+    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE, draft: draft.length }) + useRunning(base), MAPPING, model ? ["--model", model] : [], base ? { PUZO_BASE_URL: base } : {});
     return finishMap(out);
   }
 

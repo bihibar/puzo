@@ -28,6 +28,9 @@ export type Status = {
   canRun: boolean;
   run: Run | null;
   /** The repository has moved on since its screens were captured: new pages, or changed UI code. */
+  /** apps already running on this computer, and the one captures use (null: Claude starts one) */
+  localApps?: { url: string; port: number; title: string }[];
+  baseUrl?: string | null;
   updates?: { newPages: { name: string; path: string }[]; newCount: number; changedFiles: number; stale?: string[]; since: number | null } | null;
 };
 

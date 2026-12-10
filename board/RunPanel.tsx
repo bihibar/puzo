@@ -117,6 +117,7 @@ export function EmptyWall({ canRun, status, busy, onMap }: { canRun: boolean; st
       {canRun ? (
         <>
           <p>Claude can read this repository, find its screens and capture them. It runs on your computer with your own Claude, and only writes inside <code>.puzo/</code>.</p>
+          {status && <AppSource status={status} disabled={busy} />}
           <button className="primary" onClick={onMap} disabled={busy}>{busy ? "Mapping your screens" : "Map screens with Claude"}</button>
         </>
       ) : status?.repo ? (
@@ -206,7 +207,7 @@ export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onD
  * At the top of the right panel when the code has moved on since the screens were captured:
  * new pages, or UI files that changed. One button brings the canvas up to date.
  */
-export function UpdateNotice({ updates, busy, onUpdate }: { updates: NonNullable<Status["updates"]>; busy: boolean; onUpdate: () => void }) {
+export function UpdateNotice({ updates, busy, onUpdate, status }: { updates: NonNullable<Status["updates"]>; busy: boolean; onUpdate: () => void; status?: Status }) {
   const pages = updates.newCount;
   const title = pages ? plural(pages, "new page") : "Canvas may be out of date";
   const detail = pages
@@ -220,6 +221,50 @@ export function UpdateNotice({ updates, busy, onUpdate }: { updates: NonNullable
         <span title={updates.newPages.map((p) => p.path).join("\n") || undefined}>{detail}</span>
       </div>
       <button className="secondary update-button" onClick={onUpdate} disabled={busy} title="Update canvas">Update</button>
+      {status && <div className="update-source"><AppSource status={status} disabled={busy} /></div>}
     </section>
+  );
+}
+
+/**
+ * Where captures come from: an app already running on this computer (with its backend and data),
+ * or one Claude starts. Lists what's answering on the usual dev ports, and takes any other
+ * localhost address.
+ */
+export function AppSource({ status, disabled }: { status: Status; disabled?: boolean }) {
+  const apps = status.localApps ?? [];
+  // what was just picked shows at once; the status catches up on its next poll
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const current = (picked !== undefined ? picked : status.baseUrl) ?? "";
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async (url: string | null) => {
+    setSaving(true); setError(null); setPicked(url ? new URL(url).origin : null);
+    const r = await fetch("/api/base", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => null);
+    setSaving(false);
+    if (!r?.ok) setPicked(undefined);
+    if (!r?.ok) setError(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? "Couldn't save that address.");
+  };
+  const known = new Set(apps.map((a) => a.url));
+  const label = (u: string) => u.replace(/^http:\/\//, "");
+  return (
+    <label className="app-source">
+      <span>Capture from</span>
+      <select value={current} disabled={disabled || saving} onChange={(e) => {
+        const v = e.target.value;
+        if (v === "__other") {
+          const typed = prompt("Your app's address on this computer", current || "http://localhost:3000");
+          if (typed) void save(/^https?:/.test(typed) ? typed : `http://${typed}`);
+          return;
+        }
+        void save(v || null);
+      }}>
+        {apps.map((a) => <option key={a.url} value={a.url}>{label(a.url)}{a.title ? ` · ${a.title.slice(0, 40)}` : ""}</option>)}
+        {current && !known.has(current) && <option value={current}>{label(current)}</option>}
+        <option value="">Let Claude start the app</option>
+        <option value="__other">Other address…</option>
+      </select>
+      {error && <em role="alert">{error}</em>}
+    </label>
   );
 }
