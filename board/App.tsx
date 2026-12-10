@@ -580,7 +580,7 @@ export function App() {
         <header className="side-head">
           {embedded && appUrl
             ? <a className="icon-button small" href={`${appUrl}/projects`} target="_top" aria-label="Back to projects" title="Back to projects"><Icon name="back" size={16} /></a>
-            : <svg className="brand-mark" viewBox="0 6.9 135 112.2" aria-hidden>{MARK_RECTS.map(([x, y, w, h]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} />)}</svg>}
+            : <a className="brand-link" href="#/projects" aria-label="All projects" title="All projects"><svg className="brand-mark" viewBox="0 6.9 135 112.2" aria-hidden>{MARK_RECTS.map(([x, y, w, h]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} />)}</svg></a>}
           <strong className="side-title" title={repoName ?? wall.name}>{wall.name}</strong>
           {repoName && <a className="icon-button small" href={`https://github.com/${repoName}`} target="_blank" rel="noreferrer" aria-label="Open on GitHub" title="Open on GitHub"><Icon name="external" size={15} /></a>}
         </header>

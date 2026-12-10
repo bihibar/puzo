@@ -8,12 +8,14 @@ import { mappedFile } from "./updates.mjs";
 
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 
-let prCache = { at: 0, root: "", value: null };
+// per repository, so a page listing several projects asks GitHub once a minute for each
+const prCache = new Map();
 
 /** Puzo's pull requests in this repository (branches named puzo/…), newest first. Null when unknown. */
 function pullRequests(root) {
   const now = Date.now();
-  if (prCache.root === root && now - prCache.at < 60000) return Promise.resolve(prCache.value);
+  const hit = prCache.get(root);
+  if (hit && now - hit.at < 60000) return Promise.resolve(hit.value);
   return new Promise((resolve) => {
     execFile("gh", ["pr", "list", "--state", "all", "--limit", "20", "--json", "number,title,state,url,headRefName,updatedAt"], { cwd: root, timeout: 8000 }, (err, stdout) => {
       let value = null;
@@ -25,7 +27,7 @@ function pullRequests(root) {
             .map((p) => ({ number: p.number, title: p.title, state: String(p.state).toLowerCase(), url: p.url, updatedAt: p.updatedAt }));
         } catch { /* not what gh usually prints */ }
       }
-      prCache = { at: now, root, value };
+      prCache.set(root, { at: now, value });
       resolve(value);
     });
   });

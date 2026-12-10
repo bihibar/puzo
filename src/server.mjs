@@ -7,6 +7,41 @@ import { RunError } from "./runs.mjs";
 import { idOf } from "./capture.mjs";
 import { summary } from "./summary.mjs";
 import { isLocalUrl, localApps } from "./localapps.mjs";
+import * as registry from "./registry.mjs";
+import { spawn } from "node:child_process";
+
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/puzo.mjs");
+
+/** One project on the Projects page: where it stands, from the files in its .puzo folder. */
+async function projectCard(p) {
+  const wallDir = path.join(p.root, ".puzo", "wall");
+  let screens = [];
+  try { screens = fs.readdirSync(path.join(wallDir, "screens")).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(wallDir, "screens", f), null)).filter((s) => s && !s.size); } catch { /* not mapped yet */ }
+  screens.sort((a, b) => a.order - b.order);
+  const s = await summary(wallDir, p.root).catch(() => null);
+  return {
+    key: p.key, name: p.name, fullName: p.fullName, lastOpened: p.lastOpened,
+    url: p.port ? `http://localhost:${p.port}` : null,
+    screens: screens.length, cover: screens[0] ? `/api/projects/${p.key}/cover.jpg` : null,
+    mappedAt: s?.mappedAt ?? (Math.max(0, ...screens.map((x) => x.at || 0)) || null), openChanges: s?.openChanges ?? 0, prs: s?.prs ?? null,
+  };
+}
+
+/** Starts Puzo for a project that isn't running, and waits for it to answer. */
+async function openProject(key) {
+  const p = registry.find(key);
+  if (!p) return null;
+  const listed = () => registry.projects().find((x) => x.key === key);
+  if (listed()?.port) return `http://localhost:${listed().port}`;
+  const env = { ...process.env }; delete env.PUZO_PORT;
+  spawn(process.execPath, [BIN, "--no-open"], { cwd: p.root, detached: true, stdio: "ignore", env }).unref();
+  for (let i = 0; i < 80; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const port = listed()?.port;
+    if (port) return `http://localhost:${port}`;
+  }
+  return null;
+}
 import { shareFile } from "./share.mjs";
 import { checkUpdates } from "./updates.mjs";
 
@@ -103,7 +138,9 @@ export function serve(dir, port, opts = {}) {
           repo: repo && { name: repo.name, fullName: repo.fullName, branch: repo.branch, hasRemote: repo.hasRemote },
           wall: { name: wall.name, screens: wall.screens.length, cover: wall.screens[0]?.id ?? null },
           // apps already running on this computer, and the one captures use (null: Claude starts one)
-          localApps: await localApps(Number(req.socket.localPort)).catch(() => []),
+          localApps: opts.home ? [] : await localApps(Number(req.socket.localPort)).catch(() => []),
+          // started outside a project: this Puzo only shows the Projects page
+          home: !!opts.home,
           baseUrl: readJSON(path.join(dir, "puzo.json"), {}).baseUrl ?? null,
           // for the project's card: last mapped, changes waiting, Puzo's pull requests
           summary: await summary(dir, repo?.root).then((x) => ({ ...x, mappedAt: x.mappedAt ?? (Math.max(0, ...wall.screens.map((s) => s.at || 0)) || null) })).catch(() => null),
@@ -136,6 +173,26 @@ export function serve(dir, port, opts = {}) {
       }
 
       if (p === "/api/wall") return send(res, 200, loadWall(dir));
+      // every project this computer has used Puzo in (~/.puzo/projects.json)
+      if (p === "/api/projects" && req.method === "GET") return send(res, 200, { projects: await Promise.all(registry.projects().map(projectCard)) });
+      const pm = p.match(/^\/api\/projects\/([a-f0-9]{12})(\/cover\.jpg|\/open)?$/);
+      if (pm) {
+        const entry = registry.find(pm[1]);
+        if (!entry) return send(res, 404, { error: "That project isn't on the list." });
+        if (pm[2] === "/cover.jpg" && req.method === "GET") {
+          const sdir = path.join(entry.root, ".puzo", "wall", "screens");
+          const first = fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(sdir, f), null)).filter((s) => s && !s.size).sort((a, b) => a.order - b.order)[0];
+          const img = first && path.join(sdir, `${first.id}.small.jpg`);
+          if (!img || !fs.existsSync(img)) return send(res, 404, { error: "No screens yet." });
+          res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-cache" });
+          return fs.createReadStream(img).pipe(res);
+        }
+        if (pm[2] === "/open" && req.method === "POST") {
+          const url = await openProject(pm[1]);
+          return url ? send(res, 200, { url }) : send(res, 504, { error: "Puzo didn't start for that project. Run npx puzo-cli in its folder to see why." });
+        }
+        if (!pm[2] && req.method === "DELETE") { registry.forget(pm[1]); return send(res, 200, { ok: true }); }
+      }
       // a share file: the canvas as one HTML file, downloaded here and sent however the person likes
       if (p === "/api/export" && req.method === "GET") {
         const { html, name } = shareFile(dir, { only: url.searchParams.get("only") });

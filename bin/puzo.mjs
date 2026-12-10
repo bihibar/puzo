@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// puzo [--port 4900] [--no-open]              connect this repository to Puzo
+// puzo [--port 4900] [--no-open]              connect this repository to Puzo (outside one: your projects)
 // puzo open [dir] [--port 4900] [--no-open]   show a wall folder on its own
 // puzo help
 import path from "node:path";
@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { serve, loadWall } from "../src/server.mjs";
 import { repoInfo, findTools } from "../src/repo.mjs";
 import { createRunner } from "../src/runs.mjs";
+import * as registry from "../src/registry.mjs";
 
 // The hosted web app. Set PUZO_APP_URL to use another one, e.g. http://localhost:3000 in development.
 const APP_URL = (process.env.PUZO_APP_URL || "https://trypuzo.com").replace(/\/+$/, "");
@@ -26,7 +27,19 @@ async function listen(dir, opts) {
 
 if (cmd === "start") {
   const repo = await repoInfo(process.cwd());
-  if (!repo) { say("This folder isn't a git repository. Run puzo from inside one of your projects."); process.exit(1); }
+  if (!repo) {
+    // not in a project: show the projects this computer has used Puzo in
+    const dir = path.join(registry.home(), "home-wall");
+    fs.mkdirSync(path.join(dir, "screens"), { recursive: true });
+    if (!fs.existsSync(path.join(dir, "puzo.json"))) fs.writeFileSync(path.join(dir, "puzo.json"), JSON.stringify({ name: "Projects", projects: [] }, null, 2));
+    const port = await listen(dir, { appUrl: APP_URL, home: true });
+    const url = `http://localhost:${port}/#/projects`;
+    const n = registry.projects().length;
+    say(n ? `Your projects (${n}) are at ${url}` : "No projects yet. Run puzo inside one of your projects to add it.");
+    say("Leave this running. Press Ctrl+C to stop.");
+    if (n) show(url);
+    await new Promise(() => {});
+  }
   // Everything Puzo keeps lives in .puzo/, which ignores itself so your repository stays clean.
   const home = path.join(repo.root, ".puzo"), dir = path.join(home, "wall");
   fs.mkdirSync(path.join(dir, "screens"), { recursive: true });
@@ -47,6 +60,10 @@ if (cmd === "start") {
   const port = await listen(dir, { repo, tools, refreshTools, runner, appUrl: APP_URL });
   const wall = loadWall(dir);
   const local = `http://localhost:${port}`;
+  // on the list of this computer's projects, as running here; still listed after it stops
+  registry.remember({ root: repo.root, name: repo.name, fullName: repo.fullName, port, pid: process.pid });
+  const bye = () => { try { registry.stopped(repo.root, process.pid); } catch { /* best effort */ } process.exit(0); };
+  process.on("SIGINT", bye); process.on("SIGTERM", bye);
   // the canvas is served from here: nothing to sign in to, nothing leaves this computer
   const url = local;
 
@@ -67,7 +84,8 @@ if (cmd === "start") {
   say(`Open ${url}`);
   show(url);
 } else {
-  say("puzo [--port 4900] [--no-open]              run inside a repository to connect it to Puzo");
+  say("puzo [--port 4900] [--no-open]              run inside a repository to open its canvas;");
+  say("                                             run anywhere else to see all your projects");
   say("puzo open [dir] [--port 4900] [--no-open]   show a wall folder on its own");
   say("");
   say("Fill a wall from a Playwright script:  import { createWall } from \"puzo-cli/capture\"");
