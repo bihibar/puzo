@@ -1,6 +1,6 @@
 {
   "name": "puzo-cli",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Every screen of your app on one canvas. Mark up what should change, then let Claude Code make the changes or copy one prompt for any coding agent.",
   "license": "MIT",
   "type": "module",

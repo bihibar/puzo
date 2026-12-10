@@ -40,8 +40,10 @@ export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, re
               {parents.map((a, i) => <button key={i} onClick={() => onSelect(a)} title="Select this parent (Shift+Enter goes up one)">{a.tagName.toLowerCase()}</button>)}
             </nav>
           )}
-          <strong>{label}</strong>
-          {text && <span className="inspector-text">{text}</span>}
+          <div className="inspector-name">
+            <code className="inspector-tag">{label}</code>
+            {text && <span className="inspector-text" title={text}>{text}</span>}
+          </div>
           <span className="inspector-where">{screenName} · {Math.round(r.width)} × {Math.round(r.height)}</span>
         </div>
         <button className="icon-button small" onClick={onClose} aria-label="Deselect" title="Deselect (Esc)"><Icon name="x" size={16} /></button>
@@ -51,7 +53,7 @@ export function Inspector({ el, screenId, screenName, tokens, tweaks, edited, re
           <h3>State</h3>
           {component !== el && <span title="States apply to the component this element belongs to">{labelOf(component).label}{labelOf(component).text ? ` · ${labelOf(component).text}` : ""}</span>}
         </div>
-        <div className="states" role="radiogroup" aria-label="Force a state">
+        <div className="states seg" role="radiogroup" aria-label="Force a state">
           {states.map((s) => (
             <button key={s} role="radio" aria-checked={state === s} className="state" onClick={() => onState(s)}>{STATE_LABEL[s]}</button>
           ))}

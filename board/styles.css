@@ -736,11 +736,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .update-notice { animation: none; } }
 
 /* a note can be about one element, a new section beside it, or the whole page */
-.composer-scope { padding: 2px; border-radius: 8px; }
-.composer-scope button { flex: 1; height: 24px; padding: 0 6px; font-size: 11.5px; }
-.composer-place { display: inline-flex; vertical-align: middle; gap: 1px; padding: 2px; border-radius: 6px; }
-.composer-place button { height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; }
-.composer-about:has(.composer-place) { overflow: visible; white-space: normal; line-height: 1.6; }
+.composer-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.composer-head .composer-about { flex: 1; min-width: 0; }
+.composer-kind { flex: none; height: 22px; padding: 0 20px 0 7px; border: 0; border-radius: 6px; background: var(--sunken) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4' fill='none' stroke='%23786a75' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 6px center; color: var(--ink-2); font: inherit; font-size: 11.5px; appearance: none; cursor: pointer; }
+.composer-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.composer-card footer { justify-content: flex-end; }
+.composer-send kbd { margin-left: 2px; padding: 0 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); font: inherit; font-size: 11px; line-height: 16px; }
+.composer-send:disabled kbd { background: transparent; }
 
 /* a new section: a dashed bar across the element, where the section will go */
 .section-bar { position: absolute; z-index: 2; height: 0; border-top: calc(3px / var(--z)) dashed var(--accent); pointer-events: none; }
@@ -766,3 +768,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .page-field > span { color: var(--ink-3); font-size: 11px; font-weight: 500; }
 .page-field input { width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 8px; outline: 0; background: var(--sunken); color: var(--ink); font: inherit; font-size: 12.5px; user-select: text; }
 .page-field input:focus, .page-card textarea:focus { background: #fff; box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* inspector header: tag and text on one line, where it is underneath; states as one segmented row */
+.inspector-head { align-items: center; padding: 10px 8px 10px 14px; }
+.inspector-title { gap: 3px; }
+.inspector-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.inspector-tag { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--sunken); color: var(--ink); font-size: 11px; font-weight: 600; }
+.inspector-name .inspector-text { flex: 1; min-width: 0; font-size: 12.5px; }
+.inspector-where { font-size: 11.5px; }
+.crumbs { margin-bottom: 1px; }
+.inspector-state { padding: 10px 12px 12px 14px; }
+.inspector-state-head { margin-bottom: 6px; }
+.states.seg { display: flex; flex-wrap: nowrap; gap: 0; padding: 2px; border-radius: 8px; }
+.states.seg .state { flex: 1 1 auto; min-width: 0; height: 24px; padding: 0 3px; border-radius: 6px; background: transparent; color: var(--ink-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.states.seg .state[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 550; box-shadow: var(--shadow-1); }
+@media (hover: hover) and (pointer: fine) { .states.seg .state:not([aria-checked="true"]):hover { background: transparent; color: var(--ink); } }
