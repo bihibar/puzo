@@ -9,6 +9,7 @@ import { NewPageCard } from "./NewPageCard";
 import { describe, noteFor, pageNote } from "./notes";
 import { NotesPanel, type Resolved, type Suggestion } from "./NotesPanel";
 import { Shortcuts } from "./Shortcuts";
+import { Palette, type Command } from "./Palette";
 import { Toast, type ToastMsg } from "./Toast";
 import { ScreenList } from "./ScreenList";
 import { CopyButton } from "./CopyButton";
@@ -48,6 +49,14 @@ export function App() {
   const [help, setHelp] = useState<{ instant: boolean } | null>(null);
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const closeHelp = useCallback(() => setHelp(null), []);
+  // ⌘K: go to a screen or run an action by typing
+  const [palette, setPalette] = useState(false);
+  const closePalette = useCallback(() => setPalette(false), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((v) => !v); } };
+    addEventListener("keydown", onKey, true);
+    return () => removeEventListener("keydown", onKey, true);
+  }, []);
   const say = useCallback((text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo }), []);
   // the App and Design system pages put their own lists and editor into the side panels
   const [leftSlot, setLeftSlot] = useState<HTMLElement | null>(null);
@@ -470,6 +479,29 @@ export function App() {
     if (page !== "screens") goPage("screens");
     requestAnimationFrame(() => canvas.current?.focus(id, box));
   };
+  /** everything ⌘K can do: the actions that make sense right now, then every screen */
+  const commands = (): Command[] => {
+    const a: Command[] = [];
+    const act = (id: string, label: string, run: () => void, keys?: string) => a.push({ id, label, group: "Actions", run, keys });
+    if (page === "screens") {
+      act("page", "Add a new page", addPage, "P");
+      act("flows", flows ? "Hide flows between screens" : "Show flows between screens", () => setFlows((v) => !v), "F");
+      act("fit", "Fit everything", () => canvas.current?.fit(), "0");
+    }
+    act("changes", tab === "changes" ? "Show design" : "Show changes", () => setTab((t) => (t === "changes" ? "design" : "changes")), "N");
+    if (page !== "screens") act("go-screens", "Go to Screens", () => goPage("screens"));
+    if (page !== "app" && appUrl) act("go-app", "Go to App", () => goPage("app"));
+    if (page !== "design") act("go-design", "Go to Design system", () => goPage("design"), "D");
+    act("copy", "Copy the prompt", () => { void copy().then((t) => navigator.clipboard.writeText(t)); });
+    act("help", "Keyboard shortcuts", () => setHelp({ instant: true }), "?");
+    // what starts Claude comes last, so an Enter with nothing typed never starts a run
+    if (canRun && !busy && reviewTarget) act("review", `Review “${reviewTarget.name}” with Claude`, () => { setTab("changes"); void companion.act("/api/run/review", { screenId: reviewTarget.id }); });
+    if (canRun && !busy && companion.status?.updates) act("update", "Update canvas", () => { goPage("screens"); void companion.act("/api/run/update"); });
+    if (canRun && !busy && !wall.screens.length) act("map", "Map screens", () => { void companion.act("/api/run/map"); });
+    if (canRun && sendCount && !busy) act("start", `Start changes (${sendCount})`, () => { void startChanges(); });
+    const sc: Command[] = wall.screens.map((s) => ({ id: `s-${s.id}`, label: s.name, hint: `${s.project} › ${s.topic}`, group: "Screens", run: () => openScreen(s.id) }));
+    return [...a, ...sc];
+  };
   const tools: { id: Tool; icon: IconName; label: string; key: string }[] = [
     ...(page === "app" ? [{ id: "browse" as Tool, icon: "playSolid" as IconName, label: "Browse (follow links)", key: "B" }] : []),
     { id: "select", icon: "selectSolid", label: "Select", key: "V" },
@@ -650,6 +682,7 @@ export function App() {
           onClearDone={clearDone} showAfter={showAfter} onShowAfter={(v) => { setShowAfter(v); if (v && after?.ids[0]) { goPage("screens"); requestAnimationFrame(() => canvas.current?.focus(after.ids[0])); } }} />
       </aside>
       <Shortcuts open={!!help} instant={!!help?.instant} onClose={closeHelp} />
+      <Palette open={palette} onClose={closePalette} commands={palette ? commands() : []} />
     </div>
     </SwatchContext.Provider>
   );
