@@ -148,6 +148,7 @@ export function App() {
   const [sizeView, setSizeView] = useState<SizeView>(() => (localStorage.getItem("puzo.size") as SizeView) || "desktop");
   useEffect(() => { localStorage.setItem("puzo.size", sizeView); }, [sizeView]);
   const [sizeMenu, setSizeMenu] = useState<HTMLElement | null>(null);
+  const [shareMenu, setShareMenu] = useState<HTMLElement | null>(null);
   const shown = useMemo(() => {
     if (!wall) return null;
     const fits = (s: Screen) => sizeView === "both" || (sizeView === "phone" ? s.size === "phone" : !s.size);
@@ -469,6 +470,7 @@ export function App() {
   const copy = async () => (await buildPrompt(wall, sendNotes, sendTweaks, tokens, undefined, sendPages)).text;
   const copyScreen = async (id: string) => (await buildPrompt(wall, notes, tweaks, tokens, id)).text;
   const canRun = !!companion.status?.canRun;
+  const hasNotes = Object.values(notes).some((l) => l.some((n) => n.status !== "resolved"));
   // the screen a review would look at: the one selected on, or the one last opened
   const reviewTarget = wall.screens.find((s) => s.id === (selected?.screenId ?? focused)) ?? null;
   const busy = starting || companion.run?.status === "running";
@@ -512,6 +514,11 @@ export function App() {
     if (page !== "design") act("go-design", "Go to Design system", () => goPage("design"), "D");
     act("copy", "Copy the prompt", () => { void copy().then((t) => navigator.clipboard.writeText(t)); });
     act("help", "Keyboard shortcuts", () => setHelp({ instant: true }), "?");
+    if (wall.screens.length) {
+      const download = (q: string) => { const a = document.createElement("a"); a.href = `/api/export${q}`; a.download = ""; a.click(); };
+      if (hasNotes) act("share-notes", "Export a share file: screens with notes", () => download("?only=notes"));
+      act("share-all", "Export a share file: every screen", () => download(""));
+    }
     // what starts Claude comes last, so an Enter with nothing typed never starts a run
     if (canRun && !busy && reviewTarget) act("review", `Review “${reviewTarget.name}” with Claude`, () => { setTab("changes"); void companion.act("/api/run/review", { screenId: reviewTarget.id }); });
     if (canRun && !busy && companion.status?.updates) act("update", "Update canvas", () => { goPage("screens"); void companion.act("/api/run/update"); });
@@ -666,6 +673,21 @@ export function App() {
 
       <aside className="side side-right" data-feedback-toolbar aria-label="Design and changes">
         <header className="side-head side-actions">
+          <button className="icon-button" onClick={(e) => { const t = e.currentTarget; setShareMenu((m) => (m ? null : t)); }} disabled={!wall.screens.length}
+            aria-expanded={!!shareMenu} aria-haspopup="dialog" aria-label="Export a share file" title="Export a share file"><Icon name="share" size={16} /></button>
+          {shareMenu && (
+            <Popover anchor={shareMenu} label="Export a share file" width={256} onClose={() => setShareMenu(null)}>
+              <div className="size-menu">
+                <p className="share-intro">One HTML file with the screens and their notes. It's saved to your computer; send it however you like.</p>
+                <a className="size-option" href="/api/export?only=notes" download onClick={() => setShareMenu(null)} aria-disabled={!hasNotes || undefined}>
+                  <Icon name="comment" size={15} />Screens with notes
+                </a>
+                <a className="size-option" href="/api/export" download onClick={() => setShareMenu(null)}>
+                  <Icon name="layers" size={15} />Every screen
+                </a>
+              </div>
+            </Popover>
+          )}
           <CopyButton count={sendCount} onCopy={copy} quiet={canRun} />
           {canRun && (
             <button className="primary" onClick={startChanges} disabled={!sendCount || busy} title="Claude Code makes these changes on a copy of your last commit">

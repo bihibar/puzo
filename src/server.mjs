@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { RunError } from "./runs.mjs";
 import { idOf } from "./capture.mjs";
 import { summary } from "./summary.mjs";
+import { shareFile } from "./share.mjs";
 import { checkUpdates } from "./updates.mjs";
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "dist");
@@ -131,6 +132,12 @@ export function serve(dir, port, opts = {}) {
       }
 
       if (p === "/api/wall") return send(res, 200, loadWall(dir));
+      // a share file: the canvas as one HTML file, downloaded here and sent however the person likes
+      if (p === "/api/export" && req.method === "GET") {
+        const { html, name } = shareFile(dir, { only: url.searchParams.get("only") });
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" });
+        return res.end(html);
+      }
       const tweaksFile = path.join(dir, "tweaks.json");
       if (p === "/api/tweaks" && req.method === "GET") return send(res, 200, readJSON(tweaksFile, { tokens: {}, elements: [] }));
       if (p === "/api/tweaks" && req.method === "PUT") {

@@ -888,3 +888,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 .size-off:hover { color: var(--ink); }
 .size-tag { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--sunken); color: var(--ink-3); font-size: 10.5px; font-weight: 500; }
 .tree-row .size-tag { flex: none; margin-left: 0; }
+.share-intro { margin: 2px 8px 6px; color: var(--ink-2); font-size: 11.5px; line-height: 1.45; }
+a.size-option { text-decoration: none; }
+a.size-option[aria-disabled] { opacity: 0.45; pointer-events: none; }
