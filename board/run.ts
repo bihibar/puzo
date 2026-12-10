@@ -10,6 +10,8 @@ export type Run = {
   activity: { at: number; text: string }[];
   report: string; error?: string;
   files: { status: string; path: string }[];
+  /** what Claude reported for each item of a changes run, by the board's item id */
+  results?: Record<string, { status: string; where: string; note: string }>;
   screens?: number; branch: string | null;
   pr: null | { status: "opening" | "open" | "pushed" | "failed"; url?: string | null; error?: string };
 };

@@ -6,7 +6,9 @@ import { matches } from "./search";
 
 export type { Box };
 /** A numbered marker on a screen: a note, or a style change. `text` and `detail` show when it is hovered. */
-export type Pin = { id: string; screenId: string; box: Box; label: string; kind: "note" | "tweak"; text: string; detail?: string; scope?: "element" | "page" | "section"; place?: "before" | "after" };
+export type Pin = { id: string; screenId: string; box: Box; label: string; kind: "note" | "tweak"; text: string; detail?: string; scope?: "element" | "page" | "section"; place?: "before" | "after";
+  /** what the last run did with it: "done", "blocked", "already done", "no longer applies" */
+  result?: string };
 export type Tool = "comment" | "select" | "ruler" | "hand" | "browse";
 export type CanvasHandle = {
   fit: () => void; focus: (screenId: string, box?: Box) => void;
@@ -340,7 +342,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
           const f = lay.byId.get(p.screenId);
           if (!f) return null;
           return (
-            <button key={p.id} className="pin" data-kind={p.kind} data-dim={(!!q && !hit.has(p.screenId)) || undefined} style={{ left: f.x + p.box.x + p.box.width, top: f.y + p.box.y }}
+            <button key={p.id} className="pin" data-kind={p.kind} data-result={p.result?.replace(/ /g, "-")} data-dim={(!!q && !hit.has(p.screenId)) || undefined} style={{ left: f.x + p.box.x + p.box.width, top: f.y + p.box.y }}
               aria-label={`${p.kind === "note" ? "Note" : "Change"} ${p.label}: ${p.text}`}
               onPointerEnter={(e) => showPeek(p, e.currentTarget)} onPointerLeave={hidePeek}
               onClick={() => { hidePeek(); onPin(p.id); }}>

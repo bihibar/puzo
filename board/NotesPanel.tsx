@@ -9,10 +9,16 @@ export type Resolved = { s: Screen; n: Note };
 
 /** Everything that will go into the prompt: token changes first, then each screen's notes and style
  *  changes. A resolved note is done: it leaves the prompt and waits under Resolved. */
-export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPage, onDeletePage, onCopyScreen, onOpen, onDeleteNote, onResolve, onDeleteTweak, onResetToken, onTokens }: {
+export type Result = { status: string; where: string; note: string };
+
+export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, onToggle, results, onOpenPage, onDeletePage, onCopyScreen, onOpen, onDeleteNote, onResolve, onDeleteTweak, onResetToken, onTokens }: {
   list: ScreenEntries[]; resolved: Resolved[]; tweaks: Tweaks;
   /** pages to build, added on the canvas */
   newPages: NewPage[]; onOpenPage: (id: string) => void; onDeletePage: (id: string) => void;
+  /** items left out of the next prompt or run (by id); `onToggle(null)` flips all of them */
+  skip: Set<string>; onToggle: (id: string | null) => void;
+  /** what the last run says it did with each item, by id */
+  results: Record<string, Result>;
   /** the Changes tab is the one showing, so the demo in the empty state may play */
   visible: boolean;
   onCopyScreen: (screenId: string) => Promise<string>;
@@ -24,6 +30,16 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPa
   const tokenEdits = Object.entries(tweaks.tokens);
   const total = list.reduce((n, e) => n + e.items.length, 0) + tokenEdits.length + newPages.length;
   const [tab, setTab] = useState<"open" | "resolved">("open");
+  const pick = (id: string, num: string) => (
+    <input type="checkbox" className="note-pick" checked={!skip.has(id)} onChange={() => onToggle(id)} aria-label={`Include ${num} in the prompt`} title="Include in the prompt" />
+  );
+  const result = (id: string) => {
+    const r = results[id];
+    if (!r) return null;
+    const label = r.status === "done" ? "Done" : r.status === "blocked" ? "Blocked" : r.status === "already done" ? "Already done" : "No longer applies";
+    return <span className="note-result" data-status={r.status.replace(/ /g, "-")} title={[r.where, r.note].filter(Boolean).join(" · ")}>{label}{r.status === "blocked" && r.note ? `: ${r.note}` : r.where ? ` · ${r.where}` : ""}</span>;
+  };
+  const sending = total - skip.size;
   const showDone = tab === "resolved" && resolved.length > 0;
 
   if (total === 0 && !resolved.length) return (
@@ -52,6 +68,12 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPa
         </div>
       )}
       {!showDone && total > 0 && (
+        <div className="send-row">
+          <span>{skip.size ? `Sending ${sending} of ${total}` : `Sending all ${total}`}</span>
+          <button className="link" onClick={() => onToggle(null)}>{skip.size ? "Include all" : "Leave all out"}</button>
+        </div>
+      )}
+      {!showDone && total > 0 && (
         <ol className="note-groups">
           {tokenEdits.length > 0 && (
             <li className="note-group">
@@ -64,10 +86,12 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPa
               <ol className="notes">
                 {tokenEdits.map(([name, e], k) => (
                   <li key={name} className="note">
+                    {pick(name, `D.${k + 1}`)}
                     <span className="note-num">D.{k + 1}</span>
                     <span className="note-body">
                       <span className="note-text">{name}</span>
                       <span className="note-el"><s>{readable(e.from)}</s> → {readable(e.to)}</span>
+                      {result(name)}
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onResetToken(name)} aria-label={`Reset ${name}`} title="Reset token"><Icon name="undo" size={15} /></button>
@@ -89,10 +113,12 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPa
                 {newPages.map((p, k) => (
                   <li key={p.id} className="note">
                     <button className="note-hit" onClick={() => onOpenPage(p.id)} aria-label={`Show the new page ${p.name}`} />
+                    {pick(p.id, `P.${k + 1}`)}
                     <span className="note-num">P.{k + 1}</span>
                     <span className="note-body">
                       <span className="note-text">{p.name}</span>
                       <span className="note-el">{[p.path, `${p.project} › ${p.topic}`].filter(Boolean).join(" · ")}</span>
+                      {result(p.id)}
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onDeletePage(p.id)} aria-label={`Delete the new page ${p.name}`} title="Delete"><Icon name="bin" size={15} /></button>
@@ -118,10 +144,12 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPa
                 {items.map((e) => e.kind === "note" ? (
                   <li key={e.n.id} className="note">
                     <button className="note-hit" onClick={() => onOpen(s.id, e.n.id)} aria-label={`Show note ${e.num} on its screen`} />
+                    {pick(e.n.id, e.num)}
                     <span className="note-num">{e.num}</span>
                     <span className="note-body">
                       <span className="note-text">{e.n.comment || "(no comment)"}</span>
                       <span className="note-el">{e.n.scope === "page" ? "Whole page" : e.n.scope === "section" ? `New section ${e.n.place ?? "after"} ${e.n.element}` : e.n.element}</span>
+                      {result(e.n.id)}
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onResolve(s.id, e.n.id, true)} aria-label={`Resolve ${e.num}`} title="Resolve: it's done, leave it out of the prompt"><Icon name="checkCircle" size={16} /></button>
@@ -131,10 +159,12 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, onOpenPa
                 ) : (
                   <li key={e.t.id} className="note">
                     <button className="note-hit" onClick={() => onOpen(s.id, e.t.id)} aria-label={`Show change ${e.num} on its screen`} />
+                    {pick(e.t.id, e.num)}
                     <span className="note-num tweak">{e.num}</span>
                     <span className="note-body">
                       <span className="note-text">{e.t.text ? `“${e.t.text}”` : e.t.label}</span>
                       <span className="note-el">{e.t.state ? `${e.t.state} · ` : ""}{[...Object.entries(e.t.variants ?? {}).map(([a, v]) => `${a} ${v.from ?? "none"} → ${v.to ?? "none"}`), ...Object.entries(e.t.props).map(([p, v]) => `${p} ${readable(v.from)} → ${readable(v.to)}`)].join(" · ")}</span>
+                      {result(e.t.id)}
                     </span>
                     <span className="note-actions">
                       <button className="icon-button small" onClick={() => onDeleteTweak(e.t.id)} aria-label={`Undo ${e.num}`} title="Undo this change"><Icon name="undo" size={15} /></button>

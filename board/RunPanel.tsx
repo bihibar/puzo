@@ -12,8 +12,10 @@ function Elapsed({ since }: { since: number }) {
 }
 
 /** What Claude is doing on this machine, and what to do with the result. */
-export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss }: {
+export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onClearDone }: {
   run: Run | null; error: string | null; onCancel: () => void; onPullRequest: () => void; onDismiss: () => void;
+  /** clears the items Claude reported as done from the Changes list */
+  onClearDone?: () => void;
 }) {
   if (!run) return error ? <aside className="run" data-feedback-toolbar role="alert"><p className="run-error">{error}</p></aside> : null;
 
@@ -43,6 +45,16 @@ export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss }: {
       )}
 
       {changed && <p className="run-sub">{plural(run.files.length, "file")} changed on <code>{run.branch}</code>. Your own folder wasn't touched.</p>}
+      {run.results && Object.keys(run.results).length > 0 && (() => {
+        const r = Object.values(run.results);
+        const done = r.filter((x) => x.status !== "blocked").length, blocked = r.length - done;
+        return (
+          <div className="run-results">
+            <span><b className="ok">{done} done</b>{blocked > 0 && <> · <b className="warn">{blocked} blocked</b></>}. Each pin shows which.</span>
+            {done > 0 && onClearDone && <button className="link" onClick={onClearDone}>Clear done</button>}
+          </div>
+        );
+      })()}
       {run.status === "failed" && run.error && <p className="run-error">{run.error}</p>}
       {run.status === "cancelled" && <p className="run-sub">Nothing was kept.</p>}
 

@@ -27,6 +27,20 @@ const first = (s, n = 160) => { const l = String(s ?? "").trim().split("\n")[0];
 const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).pop() || "";
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 
+/**
+ * Claude's report, one line per item ("1.2 | done | src/Button.tsx:42 | what changed"), as
+ * { [item id]: { status, where, note } }. `items` maps the numbers in the prompt to the board's ids.
+ */
+export function readResults(report, items = {}) {
+  const out = {};
+  for (const line of String(report || "").split("\n")) {
+    const m = line.replace(/^[\s>*`-]+/, "").match(/^((?:[DP]\.)?\d+(?:\.\d+)?)\s*\|\s*(done|blocked|already done|no longer applies)\s*\|\s*([^|]*?)\s*\|\s*(.*)$/i);
+    if (!m || !items[m[1]]) continue;
+    out[items[m[1]]] = { status: m[2].toLowerCase(), where: m[3].replace(/^\(no file\)$/i, ""), note: m[4].replace(/`/g, "").trim() };
+  }
+  return out;
+}
+
 export class RunError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -120,6 +134,8 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
       if (!commit.ok) return end("failed", `Couldn't commit the changes: ${lastLine(commit.stderr)}`);
     }
     note(run.files.length ? `Changed ${run.files.length} file${run.files.length === 1 ? "" : "s"}` : "Nothing needed changing");
+    // which items Claude says it did, so the board can mark each pin
+    run.results = readResults(run.report, run.items);
     end("done");
   }
 
@@ -212,9 +228,11 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
   return {
     current: view,
 
-    startChanges({ prompt, label }) {
+    startChanges({ prompt, label, items }) {
       if (!String(prompt || "").trim()) throw new RunError(400, "There are no changes to make yet.");
       begin("changes", first(label, 120));
+      // the prompt's item numbers ("1.2", "D.1", "P.1") and the board ids they stand for
+      run.items = items && typeof items === "object" ? Object.fromEntries(Object.entries(items).filter(([k, v]) => /^([DP]\.)?\d+(\.\d+)?$/.test(k) && typeof v === "string").slice(0, 500)) : {};
       busy = true;
       changes(String(prompt)).catch((e) => end("failed", String(e?.message || e))).finally(() => { busy = false; });
       return view();

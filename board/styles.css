@@ -794,3 +794,19 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* "Find a screen" sits at the top of the left panel, above the pages */
 .search-slot { flex: none; }
 .search-slot .side-search { margin: 8px 8px 0; }
+
+/* choosing what goes into the prompt */
+.send-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 14px 0; color: var(--ink-3); font-size: 11.5px; }
+.note-pick { position: relative; z-index: 1; flex: none; width: 14px; height: 14px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+.note:has(.note-pick:not(:checked)) .note-body, .note:has(.note-pick:not(:checked)) .note-num { opacity: 0.45; }
+/* what the last run did with an item */
+.note-result { justify-self: start; max-width: 100%; margin-top: 2px; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-result[data-status="done"], .note-result[data-status="already-done"] { background: #e7f5ec; color: #1a7f4b; }
+.note-result[data-status="blocked"] { background: #fdf2e2; color: #9a5b0a; white-space: normal; }
+.note-result[data-status="no-longer-applies"] { background: var(--sunken); color: var(--ink-3); }
+.pin[data-result="done"], .pin[data-result="already-done"] { background: #1a7f4b; }
+.pin[data-result="blocked"] { background: #d48806; }
+.pin[data-result="no-longer-applies"] { background: var(--ink-3); }
+.run-results { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-2); }
+.run-results .ok { color: #1a7f4b; font-weight: 600; }
+.run-results .warn { color: #9a5b0a; font-weight: 600; }

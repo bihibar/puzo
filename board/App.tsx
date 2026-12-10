@@ -62,6 +62,8 @@ export function App() {
   const [composing, setComposing] = useState<{ screenId: string; box: Box; about: string; el?: Element; noteId?: string; text?: string; scopes?: Scope[]; scope?: Scope; place?: "before" | "after" } | null>(null);
   // pages that don't exist yet, added on the board for an agent to build (pages.json in the wall)
   const [newPages, setNewPages] = useState<NewPage[]>([]);
+  // items left out of the next prompt or run, by id (notes, style changes, tokens, new pages)
+  const [skip, setSkip] = useState<Set<string>>(new Set());
   const [editingPage, setEditingPage] = useState<{ page: NewPage; fresh: boolean } | null>(null);
   useEffect(() => { fetch("/api/pages").then((r) => (r.ok ? r.json() : [])).then((l) => setNewPages(Array.isArray(l) ? l : [])).catch(() => {}); }, []);
   const savePages = useCallback((list: NewPage[]) => {
@@ -101,6 +103,8 @@ export function App() {
   // mapping run has filled the wall, so load it again.
   const companion = useCompanion((r) => { if (r.kind === "map") fetch("/api/wall").then((x) => x.json()).then(setWall).catch(() => {}); });
   const [starting, setStarting] = useState(false);
+  // what the last changes run says it did with each item: shown on its pin and in Changes
+  const runResults = useMemo(() => (companion.run?.kind === "changes" && companion.run.status === "done" ? companion.run.results ?? {} : {}), [companion.run]);
   useEffect(() => { if (wall) document.title = `${wall.name} · ${page === "design" ? "Design system" : page === "app" ? "App" : "Screens"} · Puzo`; }, [wall, page]);
 
   const projects = useMemo(() => (wall ? group(wall) : []), [wall]);
@@ -153,11 +157,11 @@ export function App() {
   const pins = useMemo<Pin[]>(() => list.flatMap(({ s, items }) => items.map((e): Pin | null => {
     const box = e.kind === "note" ? boxOf(e.n) : e.t.box;
     if (!box) return null;
-    if (e.kind === "note") return { id: e.n.id, screenId: s.id, box, label: e.num, kind: "note", text: e.n.comment, scope: e.n.scope, place: e.n.place,
+    if (e.kind === "note") return { id: e.n.id, screenId: s.id, box, label: e.num, kind: "note", text: e.n.comment, scope: e.n.scope, place: e.n.place, result: runResults[e.n.id]?.status,
       detail: e.n.scope === "page" ? "Whole page" : e.n.scope === "section" ? `New section ${e.n.place ?? "after"} ${e.n.element}` : e.n.element };
     const changes = [...Object.keys(e.t.variants ?? {}), ...Object.keys(e.t.props)];
-    return { id: e.t.id, screenId: s.id, box, label: e.num, kind: "tweak", text: `${e.t.label}${e.t.text ? ` “${e.t.text}”` : ""}`, detail: `${changes.length} style change${changes.length === 1 ? "" : "s"}: ${changes.join(", ")}` };
-  }).filter((p): p is Pin => !!p)), [list]);
+    return { id: e.t.id, screenId: s.id, box, label: e.num, kind: "tweak", result: runResults[e.t.id]?.status, text: `${e.t.label}${e.t.text ? ` “${e.t.text}”` : ""}`, detail: `${changes.length} style change${changes.length === 1 ? "" : "s"}: ${changes.join(", ")}` };
+  }).filter((p): p is Pin => !!p)), [list, runResults]);
 
   // every open page (canvas frames and design-system previews) gets the current tweaks
   const paint = useCallback((doc: Document, screenId: string, t = tweaksRef.current) => {
@@ -301,6 +305,22 @@ export function App() {
     setTab("changes");
   }, [composing, notes, changeNotes, wall]);
   // a note about a whole screen, from its name on the canvas
+  // after a run: what Claude says is done leaves the list (notes resolve, style changes and new
+  // pages are cleared since they're in the code now); blocked items stay, with the reason
+  const clearDone = useCallback(() => {
+    const ok = (id: string) => ["done", "already done", "no longer applies"].includes(runResults[id]?.status ?? "");
+    setNotes((all) => {
+      const next: Notes = {};
+      for (const [sid, l] of Object.entries(all)) {
+        const m = l.map((n) => (ok(n.id) ? { ...n, status: "resolved" as const, resolvedAt: new Date().toISOString(), resolvedBy: "agent" as const } : n));
+        next[sid] = m; if (m.some((n, i) => n !== l[i])) write(sid, m);
+      }
+      return next;
+    });
+    updateTweaks((p) => ({ tokens: Object.fromEntries(Object.entries(p.tokens).filter(([k]) => !ok(k))), elements: p.elements.filter((e) => !ok(e.id)) }));
+    savePages(newPages.map((p) => (ok(p.id) ? { ...p, status: "resolved" as const } : p)));
+    say(`Cleared ${Object.keys(runResults).filter(ok).length} done`);
+  }, [runResults, updateTweaks, savePages, newPages, say]);
   const notePage = useCallback((screenId: string) => {
     const s = wall?.screens.find((x) => x.id === screenId);
     if (!s) return;
@@ -374,18 +394,32 @@ export function App() {
 
   if (!wall) return <div className="loading" />;
   const screen = selected ? wall.screens.find((s) => s.id === selected.screenId) : null;
-  const copy = async () => (await buildPrompt(wall, notes, tweaks, tokens, undefined, pendingPages)).text;
+  // what goes into the prompt: everything open, less what was left out
+  const sendNotes: Notes = Object.fromEntries(Object.entries(notes).map(([k, l]) => [k, l.filter((n) => !skip.has(n.id))]));
+  const sendTweaks: Tweaks = { tokens: Object.fromEntries(Object.entries(tweaks.tokens).filter(([k]) => !skip.has(k))), elements: tweaks.elements.filter((e) => !skip.has(e.id)) };
+  const sendPages = pendingPages.filter((p) => !skip.has(p.id));
+  const sendCount = Math.max(0, count - [...skip].filter((id) => list.some((e) => e.items.some((it) => (it.kind === "note" ? it.n.id : it.t.id) === id)) || id in tweaks.tokens || pendingPages.some((p) => p.id === id)).length);
+  /** The prompt's item numbers and the ids they stand for, so a run's report can be matched back. */
+  const itemsOf = () => {
+    const m: Record<string, string> = {};
+    for (const e of entries(wall, sendNotes, sendTweaks)) for (const it of e.items) m[it.num] = it.kind === "note" ? it.n.id : it.t.id;
+    Object.keys(sendTweaks.tokens).forEach((k, i) => { m[`D.${i + 1}`] = k; });
+    sendPages.forEach((p, i) => { m[`P.${i + 1}`] = p.id; });
+    return m;
+  };
+  const copy = async () => (await buildPrompt(wall, sendNotes, sendTweaks, tokens, undefined, sendPages)).text;
   const copyScreen = async (id: string) => (await buildPrompt(wall, notes, tweaks, tokens, id)).text;
   const canRun = !!companion.status?.canRun;
   const busy = starting || companion.run?.status === "running";
   const startChanges = async () => {
-    if (busy || !count) return;
+    if (busy || !sendCount) return;
     setStarting(true);
     try {
-      const { text } = await buildPrompt(wall, notes, tweaks, tokens, undefined, pendingPages);
-      const screens = list.length, tokenCount = Object.keys(tweaks.tokens).length, pageCount = pendingPages.length, items = count - tokenCount - pageCount;
+      const { text } = await buildPrompt(wall, sendNotes, sendTweaks, tokens, undefined, sendPages);
+      const sent = entries(wall, sendNotes, sendTweaks);
+      const screens = sent.length, tokenCount = Object.keys(sendTweaks.tokens).length, pageCount = sendPages.length, items = sent.reduce((n, e) => n + e.items.length, 0);
       const label = `Puzo: ${[items && `${items} change${items === 1 ? "" : "s"} on ${screens} screen${screens === 1 ? "" : "s"}`, pageCount && `${pageCount} new page${pageCount === 1 ? "" : "s"}`, tokenCount && `${tokenCount} token change${tokenCount === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}`;
-      await companion.act("/api/run", { prompt: text, label });
+      await companion.act("/api/run", { prompt: text, label, items: itemsOf() });
     } finally { setStarting(false); }
   };
   const counts = new Map(list.map((e) => [e.s.id, e.items.length]));
@@ -513,9 +547,9 @@ export function App() {
 
       <aside className="side side-right" data-feedback-toolbar aria-label="Design and changes">
         <header className="side-head side-actions">
-          <CopyButton count={count} onCopy={copy} quiet={canRun} />
+          <CopyButton count={sendCount} onCopy={copy} quiet={canRun} />
           {canRun && (
-            <button className="primary" onClick={startChanges} disabled={!count || busy} title="Claude Code makes these changes on a copy of your last commit">
+            <button className="primary" onClick={startChanges} disabled={!sendCount || busy} title="Claude Code makes these changes on a copy of your last commit">
               <span className="primary-content" key={starting ? "s" : "i"}><Icon name="playSolid" size={13} />{starting ? "Preparing…" : "Start changes"}</span>
             </button>
           )}
@@ -539,6 +573,8 @@ export function App() {
         <div className="side-body" role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden={tab !== "changes"}>
           <NotesPanel list={list} resolved={resolved} tweaks={tweaks} visible={tab === "changes"} onCopyScreen={copyScreen}
             newPages={pendingPages} onOpenPage={(id) => { openScreen(id); editPage(id); }}
+            skip={skip} results={runResults}
+            onToggle={(id) => setSkip((sk) => { if (id === null) return sk.size ? new Set() : new Set([...list.flatMap((e) => e.items.map((it) => (it.kind === "note" ? it.n.id : it.t.id))), ...Object.keys(tweaks.tokens), ...pendingPages.map((p) => p.id)]); const n = new Set(sk); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             onDeletePage={(id) => { const gone = newPages.find((p) => p.id === id); savePages(newPages.filter((p) => p.id !== id)); if (gone) say(`Deleted the new page “${gone.name}”`, () => savePages([...newPages])); }}
             onOpen={(id, itemId) => openScreen(id, pins.find((x) => x.id === itemId)?.box)}
             onDeleteNote={deleteNote} onResolve={resolveNote}
@@ -563,7 +599,8 @@ export function App() {
         <RunPanel run={companion.run?.kind === "map" ? null : companion.run} error={companion.run?.kind === "map" ? null : companion.error}
           onCancel={() => companion.act("/api/run/cancel")}
           onPullRequest={() => companion.act("/api/run/pr")}
-          onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }} />
+          onDismiss={() => { companion.clearError(); companion.act("/api/run/dismiss"); }}
+          onClearDone={clearDone} />
       </aside>
       <Shortcuts open={!!help} instant={!!help?.instant} onClose={closeHelp} />
     </div>
