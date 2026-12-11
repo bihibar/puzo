@@ -38,7 +38,7 @@ export function Toast({ msg, onDone }: { msg: ToastMsg | null; onDone: () => voi
   }, [msg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="undo-slot" data-feedback-toolbar>
+    <div className="undo-slot">
       <div className="undo-toast" role="status" aria-live="polite" data-show={!!msg || undefined} inert={!msg}
         onPointerEnter={() => msg && stop()} onPointerLeave={() => msg && start()}>
         <span className="undo-toast-text">{shown?.text}</span>

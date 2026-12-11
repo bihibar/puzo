@@ -7,7 +7,8 @@ import { loadWall } from "./server.mjs";
 
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const boxOf = (n) => { const b = n.screenBox ?? n.frame?.boundingBox ?? n.boundingBox; return b && b.width + b.height > 0 ? b : null; };
+// notes from older Puzo versions kept their box under other names
+const boxOf = (n) => { const b = n.box ?? n.screenBox ?? n.boundingBox; return b && b.width + b.height > 0 ? b : null; };
 const MAX_SCREENS = 300;
 
 /**

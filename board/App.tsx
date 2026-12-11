@@ -576,7 +576,7 @@ export function App() {
     <SwatchContext.Provider value={swatches}>
     <div className="app" data-page={page} data-panel={panel ?? undefined}>
       <button className="side-scrim" aria-label="Close panel" tabIndex={-1} onClick={() => setPanel(null)} />
-      <aside className="side side-left" data-feedback-toolbar aria-label="Pages and screens">
+      <aside className="side side-left" aria-label="Pages and screens">
         <header className="side-head">
           {embedded && appUrl
             ? <a className="icon-button small" href={`${appUrl}/projects`} target="_top" aria-label="Back to projects" title="Back to projects"><Icon name="back" size={16} /></a>
@@ -603,7 +603,7 @@ export function App() {
               onPageNote={notePage} onProposed={editPage} afterView={afterView} stale={staleSet}
               flows={flows} minimap={minimap} extraLinks={pendingPages.filter((p) => p.from).map((p) => ({ from: p.from!, to: p.id }))}
               onPin={(id) => { const p = pins.find((x) => x.id === id); if (p) openPin(p); }} />
-            <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
+            <div className="dock" role="toolbar" aria-label="Tools">
               {panelButtons}
               {toolButtons}
               <button className="tool" onClick={addPage} aria-label="New page" title="New page (P)"><Icon name="plusSolid" size={16} /></button>
@@ -654,7 +654,7 @@ export function App() {
           <>
             <AppView wall={wall} projects={projects} screenId={appScreen} tool={tool} rev={rev} pins={pins} fit={appFit} selected={selected} slot={leftSlot} composer={composer}
               onNavigate={openApp} onFrame={onFrame} onPick={onPick} onScale={noop} />
-            <div className="dock" data-feedback-toolbar role="toolbar" aria-label="Tools">
+            <div className="dock" role="toolbar" aria-label="Tools">
               {panelButtons}
               {toolButtons}
               <span className="dock-rule" />
@@ -666,13 +666,13 @@ export function App() {
         ) : (
           <>
             <DesignSystem projects={projects} tokens={tokens} tweaks={tweaks} onToken={setToken} onFrame={onFrame} rev={rev} left={leftSlot} right={rightSlot} />
-            <div className="dock dock-panels" data-feedback-toolbar role="toolbar" aria-label="Panels">{panelButtons}</div>
+            <div className="dock dock-panels" role="toolbar" aria-label="Panels">{panelButtons}</div>
             <Toast msg={toast} onDone={() => setToast(null)} />
           </>
         )}
       </main>
 
-      <aside className="side side-right" data-feedback-toolbar aria-label="Design and changes">
+      <aside className="side side-right" aria-label="Design and changes">
         <header className="side-head side-actions">
           <button className="icon-button" onClick={(e) => { const t = e.currentTarget; setShareMenu((m) => (m ? null : t)); }} disabled={!wall.screens.length}
             aria-expanded={!!shareMenu} aria-haspopup="dialog" aria-label="Export a share file" title="Export a share file"><Icon name="share" size={16} /></button>

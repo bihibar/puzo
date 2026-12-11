@@ -19,7 +19,7 @@ export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onCle
   /** before and after: whether the canvas shows the changed screens as the run left them */
   showAfter?: boolean; onShowAfter?: (after: boolean) => void;
 }) {
-  if (!run) return error ? <aside className="run" data-feedback-toolbar role="alert"><p className="run-error">{error}</p></aside> : null;
+  if (!run) return error ? <aside className="run" role="alert"><p className="run-error">{error}</p></aside> : null;
 
   const running = run.status === "running";
   const changed = run.kind === "changes" && run.status === "done" && run.files.length > 0;
@@ -33,7 +33,7 @@ export function RunPanel({ run, error, onCancel, onPullRequest, onDismiss, onCle
   const lines = run.activity.slice(running ? -3 : -1);
 
   return (
-    <aside className="run" data-feedback-toolbar data-status={run.status} aria-live="polite">
+    <aside className="run" data-status={run.status} aria-live="polite">
       <header className="run-head">
         <span className="run-mark">{running ? <span className="spinner" /> : <Icon name={run.status === "done" ? "check" : "x"} size={15} />}</span>
         <h2>{title}</h2>
@@ -111,7 +111,7 @@ export function ClaudeSetup({ claude }: { claude: Status["claude"] }) {
 /** Shown over an empty wall: nothing has been captured yet. */
 export function EmptyWall({ canRun, status, busy, onMap }: { canRun: boolean; status: Status | null; busy: boolean; onMap: () => void }) {
   return (
-    <div className="empty-wall" data-feedback-toolbar>
+    <div className="empty-wall">
       <span className="empty-mark"><Icon name="layers" size={22} /></span>
       <h2>No screens yet</h2>
       {canRun ? (
@@ -171,7 +171,7 @@ export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onD
     ? `${progress.failed} couldn't be captured` : null;
 
   return (
-    <aside className="map-status" data-feedback-toolbar data-status={run.status} aria-live="polite">
+    <aside className="map-status" data-status={run.status} aria-live="polite">
       <div className="map-status-row">
         <span className="run-mark">{running ? <span className="spinner" /> : <Icon name={run.status === "done" ? "check" : "x"} size={14} />}</span>
         <div className="map-status-text">

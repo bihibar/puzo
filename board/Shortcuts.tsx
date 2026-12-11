@@ -23,7 +23,7 @@ export function Shortcuts({ open, instant, onClose }: { open: boolean; instant: 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="sheet-scrim" data-instant={instant || undefined} data-feedback-toolbar onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="sheet-scrim" data-instant={instant || undefined} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabIndex={-1}>
         <header className="sheet-head">
           <h2 id="sheet-title">Keyboard shortcuts</h2>

@@ -50,11 +50,11 @@ export type Note = {
   /** how the element is named, e.g. `button "Save"` */
   element: string;
   /** a selector that finds it in the captured HTML */
-  elementPath: string;
-  screenBox?: Box; boundingBox?: Box;
-  selectedText?: string; nearbyText?: string; cssClasses?: string; accessibility?: string;
-  // filled in by older walls, whose notes were taken on the live app
-  frame?: { boundingBox: Box }; reactComponents?: string; sourceFile?: string;
+  selector: string;
+  /** where it sits on the screen */
+  box?: Box;
+  /** text the person selected, the text around the element, its classes, its role and label */
+  text?: string; context?: string; classes?: string; accessibility?: string;
   /** What the note is about: one element (the default), the whole screen, or a new section to
    *  add next to the element, `place`d before or after it. */
   scope?: "element" | "page" | "section";

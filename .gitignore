@@ -11,3 +11,6 @@ example/wall
 
 # UI review captures
 .ui-review/
+
+# local tooling, not part of Puzo
+skills-lock.json

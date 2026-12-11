@@ -55,8 +55,7 @@ const safe = (s) => /^[\w.-]+$/.test(s);
 const INERT = `<script>(()=>{const stop=e=>{if(e.target.closest&&e.target.closest("a[href],form,button[type=submit]"))e.preventDefault()};addEventListener("click",stop,true);addEventListener("submit",e=>e.preventDefault(),true);addEventListener("auxclick",stop,true)})()</script>`;
 
 export function loadWall(dir) {
-  // Walls made before the rename keep their settings in pinwall.json.
-  const cfg = readJSON(path.join(dir, "puzo.json"), null) ?? readJSON(path.join(dir, "pinwall.json"), {});
+  const cfg = readJSON(path.join(dir, "puzo.json"), {});
   const sdir = path.join(dir, "screens");
   const screens = fs.existsSync(sdir) ? fs.readdirSync(sdir).filter((f) => f.endsWith(".json")).map((f) => readJSON(path.join(sdir, f), null)).filter(Boolean) : [];
   screens.sort((a, b) => a.order - b.order);

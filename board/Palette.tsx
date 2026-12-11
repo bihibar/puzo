@@ -54,7 +54,7 @@ export function Palette({ open, commands, onClose }: { open: boolean; commands: 
   };
   let last = "";
   return (
-    <div className="sheet-scrim palette-scrim" data-instant data-feedback-toolbar onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="sheet-scrim palette-scrim" data-instant onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="palette" role="dialog" aria-modal="true" aria-label="Go to a screen or run an action">
         <input ref={input} autoFocus className="palette-input" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
           placeholder="Go to a screen or run an action…" role="combobox" aria-expanded="true" aria-controls="palette-list"

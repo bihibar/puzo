@@ -145,9 +145,7 @@ export function createWall(dir, { name, projects } = {}) {
   const root = path.resolve(dir);
   for (const d of ["screens", "snaps", "assets"]) fs.mkdirSync(path.join(root, d), { recursive: true });
   const cfgFile = path.join(root, "puzo.json");
-  // Walls made before the rename keep their settings in pinwall.json: carry them over.
-  const legacy = path.join(root, "pinwall.json");
-  const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : fs.existsSync(legacy) ? JSON.parse(fs.readFileSync(legacy, "utf8")) : {};
+  const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {};
   if (name) cfg.name = name;
   if (projects) cfg.projects = projects;
   fs.writeFileSync(cfgFile, JSON.stringify({ name: "Puzo", projects: [], ...cfg }, null, 2));

@@ -51,7 +51,7 @@ export function Popover({ anchor, onClose, width = 248, label, children }: {
   }, [anchor]);
 
   return createPortal(
-    <div ref={ref} className="popover" role="dialog" aria-label={label} data-feedback-toolbar data-side={pos?.side}
+    <div ref={ref} className="popover" role="dialog" aria-label={label} data-side={pos?.side}
       style={{ width, left: pos?.left ?? -9999, top: pos?.top ?? 0, visibility: pos ? undefined : "hidden" }}>
       {children}
     </div>,

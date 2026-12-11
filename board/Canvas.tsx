@@ -333,7 +333,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
   const noteFrame = composer ? lay.byId.get(composer.screenId) : undefined;
 
   return (
-    <div ref={host} className="canvas" data-feedback-toolbar data-tool={tool} data-panning={panning || undefined}
+    <div ref={host} className="canvas" data-tool={tool} data-panning={panning || undefined}
       onPointerDown={(e) => { if (!(e.target as HTMLElement).closest(".frame, .pin, .composer, .ruler-ui")) onPick("", null); }}>
       {minimap && lay.frames.length > 0 && <Minimap lay={lay} view={view} host={host} hook={miniView} onPan={panTo} />}
       <div ref={world} className="world" style={{ width: lay.w, height: lay.h }}>

@@ -129,7 +129,7 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
   const routes = useMemo(() => [...new Set(wall.screens.filter((s) => s.project === project && s.snapshot).map((s) => routeOf(s.url)))], [wall, project]);
 
   return (
-    <div className="appview" data-feedback-toolbar>
+    <div className="appview">
       {slot && createPortal(<div className="app-pages">
         <label className="app-project">
           <select value={project} aria-label="App"
@@ -157,7 +157,7 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
       </div>, slot)}
 
       <section className="browser">
-        <header className="browser-bar" data-feedback-toolbar>
+        <header className="browser-bar">
           <button className="icon-button small" onClick={() => history.back()} aria-label="Back" title="Back"><Icon name="back" size={16} /></button>
           <button className="icon-button small" onClick={() => history.forward()} aria-label="Forward" title="Forward"><Icon name="forward" size={16} /></button>
           <form className="url" onSubmit={(e) => { e.preventDefault(); go(url); }}>
@@ -214,7 +214,7 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
               <div className="composer flat" style={{ left: offset + composer.box.x * scale, top: (composer.box.y + composer.box.height) * scale }}>{composer.node}</div>
             )}
             {compare === "swipe" && (
-              <div className="swipe" style={{ left: `${swipe * 100}%` }} data-feedback-toolbar
+              <div className="swipe" style={{ left: `${swipe * 100}%` }}
                 onPointerDown={(e) => {
                   const el = e.currentTarget.parentElement!; e.currentTarget.setPointerCapture(e.pointerId);
                   const move = (ev: PointerEvent) => { const r = el.getBoundingClientRect(); setSwipe(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width))); };

@@ -10,7 +10,7 @@ const inApp = (s: string | undefined) => clean(s).replace(/^.*⟨iframe⟩\s*/, 
 
 /** Where a note sits on its screen, in CSS pixels of the captured page. */
 export function boxOf(n: Note): Box | null {
-  const b = n.screenBox ?? n.frame?.boundingBox ?? n.boundingBox;
+  const b = n.box;
   return b && b.width + b.height > 0 ? b : null;
 }
 
@@ -145,14 +145,12 @@ export function renderPrompt(wall: Wall, list: ScreenEntries[], tweaks: Tweaks, 
         const head = n.scope === "section" ? ` Add a new section ${n.place === "before" ? "before" : "after"} this element` : "";
         L.push(`**${e.num}**${head}${comment ? "" : " This pin has no comment. Report it as blocked: there is nothing to do yet."}`);
         if (comment) L.push(`> ${comment}`);
-        if (n.sourceFile) L.push(`- Source: ${n.sourceFile}`);
-        if (n.reactComponents) L.push(`- Components: ${clean(n.reactComponents)}`);
         if (n.element) L.push(`- Element: ${clean(n.element)}`);
-        if (n.selectedText) L.push(`- Selected text: "${trim(clean(n.selectedText), 200)}"`);
-        else if (n.nearbyText) L.push(`- Nearby text: "${trim(clean(n.nearbyText), 140)}"`);
-        if (n.cssClasses) L.push(`- Classes: \`${trim(clean(n.cssClasses), 240)}\``);
+        if (n.text) L.push(`- Selected text: "${trim(clean(n.text), 200)}"`);
+        else if (n.context) L.push(`- Nearby text: "${trim(clean(n.context), 140)}"`);
+        if (n.classes) L.push(`- Classes: \`${trim(clean(n.classes), 240)}\``);
         if (n.accessibility) L.push(`- Accessibility: ${trim(clean(n.accessibility), 160)}`);
-        if (n.elementPath) L.push(`- Path: \`${inApp(n.elementPath)}\``);
+        if (n.selector) L.push(`- Path: \`${inApp(n.selector)}\``);
         if (b) L.push(`- Box: ${Math.round(b.width)}×${Math.round(b.height)} at (${Math.round(b.x)}, ${Math.round(b.y)})`);
         const c = crops.get(n.id);
         if (c) L.push(`- Crop: ${c}`);

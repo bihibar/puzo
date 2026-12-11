@@ -58,7 +58,7 @@ export function DesignSystem({ projects, tokens, tweaks, onToken, onFrame, rev, 
   );
 
   return (
-    <div className="ds" data-feedback-toolbar>
+    <div className="ds">
       {left && createPortal(
         <div className="ds-list">
           <label className="search side-search">
