@@ -474,7 +474,7 @@ export function App() {
   const hasNotes = Object.values(notes).some((l) => l.some((n) => n.status !== "resolved"));
   // the screen a review would look at: the one selected on, or the one last opened
   const reviewTarget = wall.screens.find((s) => s.id === (selected?.screenId ?? focused)) ?? null;
-  const busy = starting || companion.run?.status === "running";
+  const busy = starting || companion.run?.status === "running" || companion.run?.pr?.status === "opening";
   const startChanges = async () => {
     if (busy || !sendCount) return;
     setStarting(true);
