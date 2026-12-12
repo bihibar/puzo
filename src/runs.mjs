@@ -110,11 +110,11 @@ The person started this app themselves at ${base}, with everything it needs (its
     });
   }
 
-  const worktree = () => path.join(repo.root, ".puzo", "runs", run.id);
-  async function dropWorktree(andBranch) {
-    const wt = worktree();
+  const worktree = (r = run) => path.join(repo.root, ".puzo", "runs", r.id);
+  async function dropWorktree(andBranch, r = run) {
+    const wt = worktree(r);
     await sh("git", ["worktree", "remove", "--force", wt], { cwd: repo.root });
-    if (andBranch) await sh("git", ["branch", "-D", run.branch], { cwd: repo.root });
+    if (andBranch) await sh("git", ["branch", "-D", r.branch], { cwd: repo.root });
   }
 
   /**
@@ -350,25 +350,28 @@ If the app can't be started here, skip this and say so in one line after the rep
       if (!run || run.kind !== "changes" || run.status !== "done" || !run.files.length) throw new RunError(409, "There are no finished changes to open a pull request for.");
       if (!repo.hasRemote) throw new RunError(412, "This repository has no remote called origin to push to.");
       if (run.pr?.status === "opening" || run.pr?.url) return view();
-      run.pr = { status: "opening" };
+      // busy until it's done, and always this run's branch and copy, never a newer run's
+      const r = run;
+      r.pr = { status: "opening" };
+      busy = true;
       (async () => {
-        const wt = worktree();
-        const push = await sh("git", ["push", "-u", "origin", run.branch], { cwd: wt });
-        if (!push.ok) { run.pr = { status: "failed", error: `Couldn't push the branch: ${first(lastLine(push.stderr), 240)}` }; return; }
+        const wt = worktree(r);
+        const push = await sh("git", ["push", "-u", "origin", r.branch], { cwd: wt });
+        if (!push.ok) { r.pr = { status: "failed", error: `Couldn't push the branch: ${first(lastLine(push.stderr), 240)}` }; return; }
         // Aim at the branch you were on when it exists on GitHub; otherwise GitHub's default.
         const base = repo.branch && repo.branch !== "HEAD" && (await sh("git", ["ls-remote", "--exit-code", "--heads", "origin", repo.branch], { cwd: wt })).ok ? repo.branch : null;
-        const compare = repo.fullName ? `https://github.com/${repo.fullName}/compare/${base ? `${base}...` : ""}${run.branch}?expand=1` : null;
+        const compare = repo.fullName ? `https://github.com/${repo.fullName}/compare/${base ? `${base}...` : ""}${r.branch}?expand=1` : null;
         if (tools.gh.available && repo.fullName) {
-          const body = [run.report || "", "", "---", "Made with Puzo."].join("\n").trim();
-          const pr = await sh("gh", ["pr", "create", "--head", run.branch, ...(base ? ["--base", base] : []), "--title", run.label || "UI changes", "--body", body], { cwd: wt });
+          const body = [r.report || "", "", "---", "Made with Puzo."].join("\n").trim();
+          const pr = await sh("gh", ["pr", "create", "--head", r.branch, ...(base ? ["--base", base] : []), "--title", r.label || "UI changes", "--body", body], { cwd: wt });
           const url = pr.stdout.match(/https:\/\/\S+/)?.[0];
-          if (pr.ok && url) run.pr = { status: "open", url };
-          else run.pr = compare ? { status: "pushed", url: compare, error: `GitHub's CLI couldn't open it: ${first(lastLine(pr.stderr), 200)}` } : { status: "failed", error: first(lastLine(pr.stderr), 240) };
+          if (pr.ok && url) r.pr = { status: "open", url };
+          else r.pr = compare ? { status: "pushed", url: compare, error: `GitHub's CLI couldn't open it: ${first(lastLine(pr.stderr), 200)}` } : { status: "failed", error: first(lastLine(pr.stderr), 240) };
         } else {
-          run.pr = compare ? { status: "pushed", url: compare } : { status: "pushed", url: null };
+          r.pr = compare ? { status: "pushed", url: compare } : { status: "pushed", url: null };
         }
-        await dropWorktree(false); // the branch is on GitHub now; the local copy has done its job
-      })().catch((e) => { run.pr = { status: "failed", error: String(e?.message || e) }; });
+        await dropWorktree(false, r); // the branch is on GitHub now; the local copy has done its job
+      })().catch((e) => { r.pr = { status: "failed", error: String(e?.message || e) }; }).finally(() => { busy = false; });
       return view();
     },
 
