@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { copyText } from "./CopyButton";
 import { HowItWorks } from "./HowItWorks";
 import { Icon } from "./icons";
 import type { ScreenEntries } from "./prompt";
@@ -234,10 +235,7 @@ function CopyIcon({ label, onCopy }: { label: string; onCopy: () => Promise<stri
     <button className="icon-button small note-copy" aria-label={label} title={label} data-done={done || undefined}
       onClick={async () => {
         try {
-          // Safari only allows a clipboard write inside the click itself, so hand it a promise of the text
-          const text = onCopy();
-          try { await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]); }
-          catch { await navigator.clipboard.writeText(await text); }
+          await copyText(onCopy());
           setDone(true); setTimeout(() => setDone(false), 1400);
         } catch { /* nothing copied */ }
       }}>
