@@ -39,7 +39,7 @@ export function readResults(report, items = {}) {
   for (const line of String(report || "").split("\n")) {
     const m = line.replace(/^[\s>*`-]+/, "").match(/^((?:[DP]\.)?\d+(?:\.\d+)?)\s*\|\s*(done|blocked|already done|no longer applies)\s*\|\s*([^|]*?)\s*\|\s*(.*)$/i);
     if (!m || !items[m[1]]) continue;
-    out[items[m[1]]] = { status: m[2].toLowerCase(), where: m[3].replace(/^\(no file\)$/i, ""), note: m[4].replace(/`/g, "").trim() };
+    out[items[m[1]]] = { status: m[2].toLowerCase(), where: m[3].replace(/^`+|`+$/g, "").replace(/^\(no file\)$/i, ""), note: m[4].replace(/`/g, "").trim() };
   }
   return out;
 }
