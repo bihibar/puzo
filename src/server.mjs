@@ -94,7 +94,7 @@ const originOf = (s) => { try { return new URL(s); } catch { return null; } };
  * `opts` is set when the companion runs inside a repository:
  *   repo, tools  what /api/status reports
  *   runner       runs Claude Code (see runs.mjs)
- *   appUrl       the Puzo web app, which may read /api/status and show the board in a frame
+ *   appUrl       a web page (PUZO_APP_URL) that may read /api/status and show the board in a frame
  *
  * The server can start an agent on your code, so it trusts very little:
  *   - the Host header must be this server (stops DNS rebinding);
