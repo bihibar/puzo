@@ -253,6 +253,9 @@ export function scopedValues(el: Element, names: string[]): Map<string, string> 
 /** Whether a tweak still changes anything. */
 export const hasChanges = (t: ElementTweak) => Object.keys(t.props).length > 0 || Object.keys(t.variants ?? {}).length > 0;
 
+/** Whether an element can still be read: one in a screen that has since been unloaded keeps isConnected but loses its window. */
+export const alive = (el: Element | null | undefined): el is Element => !!el?.isConnected && !!el.ownerDocument.defaultView;
+
 export function readProp(el: HTMLElement, prop: string): string {
   const cs = el.ownerDocument.defaultView!.getComputedStyle(el);
   if (prop === "border-radius") return cs.borderTopLeftRadius === cs.borderBottomRightRadius ? cs.borderTopLeftRadius : cs.borderRadius;
