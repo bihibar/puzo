@@ -299,8 +299,8 @@ export function nudge(value: string, dir: number, big: boolean): string {
   });
 }
 
-export function saveTweaks(t: Tweaks) {
-  return fetch("/api/tweaks", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(t) });
+export function saveTweaks(t: Tweaks, keepalive = false) {
+  return fetch("/api/tweaks", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(t), keepalive });
 }
 export async function fetchTweaks(): Promise<Tweaks> {
   try { const r = await fetch("/api/tweaks"); if (r.ok) { const t = await r.json(); return { tokens: t.tokens ?? {}, elements: t.elements ?? [] }; } } catch { /* first run */ }

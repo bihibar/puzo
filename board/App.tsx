@@ -32,6 +32,7 @@ const appScreenFromHash = () => location.hash.match(/^#\/app\/([\w-]+)/)?.[1] ??
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 const noop = () => {};
+const UNSAVED = "Couldn't save. Is Puzo still running?";
 
 type SizeView = "desktop" | "phone" | "both";
 const SIZE_LABEL: Record<SizeView, string> = { desktop: "Desktop", phone: "Phone", both: "Desktop and phone" };
@@ -63,6 +64,10 @@ export function App() {
     return () => removeEventListener("keydown", onKey, true);
   }, []);
   const say = useCallback((text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo }), []);
+  // a save that fails (the puzo terminal was closed) says so, once while the toast is up, instead of looking saved
+  const saved = useCallback((p: Promise<Response>) => {
+    p.then((r) => r.ok, () => false).then((ok) => { if (!ok) setToast((t) => (t?.text === UNSAVED ? t : { id: Date.now(), text: UNSAVED })); });
+  }, []);
   // the App and Design system pages put their own lists and editor into the side panels
   const [leftSlot, setLeftSlot] = useState<HTMLElement | null>(null);
   const [rightSlot, setRightSlot] = useState<HTMLElement | null>(null);
@@ -84,8 +89,8 @@ export function App() {
   useEffect(loadSuggestions, [loadSuggestions]);
   const saveSuggestions = useCallback((next: Record<string, Suggestion[]>) => {
     setSuggestions(next);
-    fetch("/api/suggestions", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }).catch(() => {});
-  }, []);
+    saved(fetch("/api/suggestions", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(next) }));
+  }, [saved]);
   // the flow between screens, drawn as arrows (F)
   const [flows, setFlows] = useState(() => localStorage.getItem("puzo.flows") === "1");
   // the minimap in the corner (M)
@@ -96,8 +101,8 @@ export function App() {
   useEffect(() => { fetch("/api/pages").then((r) => (r.ok ? r.json() : [])).then((l) => setNewPages(Array.isArray(l) ? l : [])).catch(() => {}); }, []);
   const savePages = useCallback((list: NewPage[]) => {
     setNewPages(list);
-    fetch("/api/pages", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(list) }).catch(() => {});
-  }, []);
+    saved(fetch("/api/pages", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(list) }));
+  }, [saved]);
   // a component forced into a state stays forced while you select things inside it
   const [forced, setForced] = useState<{ root: Element; state: StateId; undo: () => void } | null>(null);
   const forcedRef = useRef(forced); forcedRef.current = forced;
@@ -225,16 +230,24 @@ export function App() {
   }, [paint]);
   const onCanvasFrame = useCallback((screenId: string, doc: Document | null) => onFrame(screenId, screenId, doc), [onFrame]);
   const saveTimer = useRef(0);
+  const unsavedTweaks = useRef<Tweaks | null>(null);
   const updateTweaks = useCallback((fn: (t: Tweaks) => Tweaks) => {
     setTweaks((prev) => {
       const next = fn(prev);
       for (const { screenId, doc } of docs.current.values()) paint(doc, screenId, next);
       clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => saveTweaks(next), 300);
+      unsavedTweaks.current = next;
+      saveTimer.current = window.setTimeout(() => { unsavedTweaks.current = null; saved(saveTweaks(next)); }, 300);
       return next;
     });
     requestAnimationFrame(() => setRev((r) => r + 1));
-  }, [paint]);
+  }, [paint, saved]);
+  // a reload or close inside the 300 ms wait still saves the last change
+  useEffect(() => {
+    const flush = () => { clearTimeout(saveTimer.current); if (unsavedTweaks.current) saveTweaks(unsavedTweaks.current, true); unsavedTweaks.current = null; };
+    addEventListener("pagehide", flush);
+    return () => removeEventListener("pagehide", flush);
+  }, []);
 
   const setToken = useCallback((name: string, value: string) => {
     const t = tokens?.find((x) => x.name === name);
@@ -313,8 +326,8 @@ export function App() {
 
   const changeNotes = useCallback((id: string, list: Note[]) => {
     setNotes((all) => { const next = { ...all }; if (list.length) next[id] = list; else delete next[id]; return next; });
-    write(id, list);
-  }, []);
+    saved(write(id, list));
+  }, [saved]);
   // deleting and resolving can be undone from the toast (or with ⌘Z while it is up)
   const numOf = useCallback((id: string) => {
     for (const e of list) for (const it of e.items) if ((it.kind === "note" ? it.n.id : it.t.id) === id) return it.num;
@@ -327,20 +340,20 @@ export function App() {
     const gone = before[at], num = numOf(noteId);
     changeNotes(screenId, before.filter((n) => n.id !== noteId));
     say(`Deleted ${num ? `note ${num}` : "a resolved note"}`, () => setNotes((all) => {
-      const l = [...(all[screenId] ?? [])]; l.splice(Math.min(at, l.length), 0, gone); write(screenId, l); return { ...all, [screenId]: l };
+      const l = [...(all[screenId] ?? [])]; l.splice(Math.min(at, l.length), 0, gone); saved(write(screenId, l)); return { ...all, [screenId]: l };
     }));
-  }, [notes, numOf, changeNotes, say]);
+  }, [notes, numOf, changeNotes, say, saved]);
   const resolveNote = useCallback((screenId: string, noteId: string, done: boolean) => {
     const num = numOf(noteId);
     const flip = (to: boolean) => setNotes((all) => {
       const l = (all[screenId] ?? []).map((n) => (n.id !== noteId ? n : to
         ? { ...n, status: "resolved" as const, resolvedAt: new Date().toISOString(), resolvedBy: "human" as const }
         : { ...n, status: "pending" as const, resolvedAt: undefined, resolvedBy: undefined }));
-      write(screenId, l); return { ...all, [screenId]: l };
+      saved(write(screenId, l)); return { ...all, [screenId]: l };
     });
     flip(done);
     say(done ? `Resolved ${num}. It's out of the prompt` : "Reopened. It's back in the prompt", () => flip(!done));
-  }, [numOf, say]);
+  }, [numOf, say, saved]);
   const saveNote = useCallback((text: string, scope: Scope = "element", place: "before" | "after" = "after") => {
     const c = composing;
     if (!c) return;
@@ -361,14 +374,14 @@ export function App() {
       const next: Notes = {};
       for (const [sid, l] of Object.entries(all)) {
         const m = l.map((n) => (ok(n.id) ? { ...n, status: "resolved" as const, resolvedAt: new Date().toISOString(), resolvedBy: "agent" as const } : n));
-        next[sid] = m; if (m.some((n, i) => n !== l[i])) write(sid, m);
+        next[sid] = m; if (m.some((n, i) => n !== l[i])) saved(write(sid, m));
       }
       return next;
     });
     updateTweaks((p) => ({ tokens: Object.fromEntries(Object.entries(p.tokens).filter(([k]) => !ok(k))), elements: p.elements.filter((e) => !ok(e.id)) }));
     savePages(newPages.map((p) => (ok(p.id) ? { ...p, status: "resolved" as const } : p)));
     say(`Cleared ${Object.keys(runResults).filter(ok).length} done`);
-  }, [runResults, updateTweaks, savePages, newPages, say]);
+  }, [runResults, updateTweaks, savePages, newPages, say, saved]);
   // a suggestion becomes a note: on its element when the screen is open and the selector finds it,
   // otherwise on the whole page, naming the element
   const acceptSuggestion = useCallback((screenId: string, sug: Suggestion) => {
