@@ -47,8 +47,7 @@ function entry(project, route) {
 function nextApp(files, dir) {
   const out = [];
   for (const f of files) {
-    const m = f.match(/^(?:src\/)?app\/(.*?)\/?page\.(tsx|ts|jsx|js|mdx)$/) ?? f.match(/^(?:src\/)?app\/page\.(tsx|ts|jsx|js|mdx)$/);
-    if (!m) continue;
+    if (!/^(?:src\/)?app\/(?:.*\/)?page\.(tsx|ts|jsx|js|mdx)$/.test(f)) continue;
     const rel = f.replace(/^(?:src\/)?app\//, "").replace(/\/?page\.\w+$/, "");
     const segs = rel.split("/").filter(Boolean);
     if (segs.some((s) => s.startsWith("_") || s.startsWith("@") || s.startsWith("(."))) continue;
