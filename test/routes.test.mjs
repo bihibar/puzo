@@ -127,7 +127,7 @@ test("tanstack file routes", () => {
   }), ["/", "/posts/$postId"]);
 });
 
-test("tanstack: an index route and its layout are one page, pathless layouts aren't in the path", { todo: "'/posts' and '/posts/' draft /posts twice; '/_auth/login' drafts /_auth/login" }, () => {
+test("tanstack: an index route and its layout are one page, pathless layouts aren't in the path", () => {
   assert.deepEqual(paths({
     "package.json": pkg("@tanstack/react-router"),
     "src/routes/posts.tsx": `createFileRoute("/posts")`,
