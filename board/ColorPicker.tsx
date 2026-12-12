@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { CHANNEL_LABELS, FORMATS, channels, cssFrom, cssOf, formatOf, hsvToRgb, parseColor, rgbToHsv, toHexString, type Format, type RGB } from "./colors";
-import { scopedValues } from "./tweaks";
+import { alive, scopedValues } from "./tweaks";
 import { Icon } from "./icons";
 
 export type Swatch = { name: string; value: string; group: "semantic" | "palette"; family?: string; ref?: string; mix?: string; raw?: boolean; here?: boolean };
@@ -11,7 +11,7 @@ const hexOf = (v: string) => { const c = parseColor(v); return c ? toHexString(c
 export function useScopedSwatches(scope?: Element | null): Swatch[] {
   const swatches = useContext(SwatchContext);
   return useMemo(() => {
-    if (!scope?.isConnected) return swatches;
+    if (!alive(scope)) return swatches;
     const local = scopedValues(scope, swatches.map((s) => s.name));
     const primByHex = new Map<string, string>();
     for (const s of swatches) if (s.group === "palette") { const v = local.get(s.name); if (v && !primByHex.has(hexOf(v))) primByHex.set(hexOf(v), s.name); }

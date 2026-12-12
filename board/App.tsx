@@ -21,7 +21,7 @@ import { boxOf, buildPrompt, entries, isResolved } from "./prompt";
 import { useCompanion } from "./run";
 import { ClaudeSetup, EmptyWall, MapStatus, RunPanel, UpdateNotice } from "./RunPanel";
 import { fetchNotes, write } from "./store";
-import { applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
+import { alive, applyElements, applyTokens, emptyTweaks, fetchTweaks, hasChanges, labelOf, readProp, readTokens, saveTweaks, selectorOf, type Token, type Tweaks } from "./tweaks";
 import type { VariantEdit } from "./variants";
 import { componentRoot, forceState, statesFor, type StateId } from "./states";
 import { group, type NewPage, type Note, type Notes, type Screen, type Wall } from "./types";
@@ -293,7 +293,7 @@ export function App() {
   }, [selected, updateTweaks]);
 
   const selectedTweak = useMemo(() => {
-    if (!selected?.el.isConnected) return null;
+    if (!alive(selected?.el)) return null;
     const selector = selectorOf(selected.el);
     const st = activeState === "default" ? undefined : activeState;
     return tweaks.elements.find((e) => e.screenId === selected.screenId && e.selector === selector && e.state === st) ?? null;
@@ -427,7 +427,7 @@ export function App() {
       else if (k === "f" && page === "screens") setFlows((v) => !v);
       else if (k === "m" && page === "screens") setMinimap((v) => !v);
       // walk the tree the way Figma does: Enter goes in, Shift+Enter goes out, Tab goes to the next sibling
-      else if (selected?.el.isConnected && (e.key === "Enter" || e.key === "Tab")) {
+      else if (selected && alive(selected.el) && (e.key === "Enter" || e.key === "Tab")) {
         const el = selected.el;
         const to = e.key === "Enter"
           ? (e.shiftKey ? (el.parentElement && el.parentElement.tagName !== "HTML" ? el.parentElement : null) : el.firstElementChild)
@@ -537,7 +537,7 @@ export function App() {
       { id: "hand" as Tool, icon: "handSolid" as IconName, label: "Hand", key: "H" },
     ] : []),
   ];
-  const inspector = selected && screen && selected.el.isConnected && (
+  const inspector = selected && screen && alive(selected.el) && (
     <Inspector el={selected.el} screenId={selected.screenId} screenName={screen.name} tokens={tokens ?? []} tweaks={tweaks} rev={rev}
       edited={selectedTweak?.props ?? {}}
       component={forced?.root ?? componentRoot(selected.el)}

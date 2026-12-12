@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type CSSProperties } from "react";
 import type { Layout, Frame } from "./layout";
 import { Spacing } from "./Ruler";
-import type { Box } from "./tweaks";
+import { alive, type Box } from "./tweaks";
 import { matches } from "./search";
 
 export type { Box };
@@ -136,7 +136,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
     const sel = selectedRef.current;
     const f = (sel && lay.byId.get(sel.screenId)) || lay.frames[current.current];
     if (!f) return;
-    const r = sel?.el.isConnected ? sel.el.getBoundingClientRect() : null;
+    const r = sel && alive(sel.el) ? sel.el.getBoundingClientRect() : null;
     const step = STEPS.find((s) => s * z >= 56) ?? 5000;
     const dpr = window.devicePixelRatio || 1;
     const paint = (c: HTMLCanvasElement, across: boolean) => {
@@ -405,7 +405,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
 /** A box around an element inside a live frame, drawn in world space so it pans and zooms with it. */
 function Outline({ lay, target, kind, rev }: { lay: Layout; target: Target | null; kind: "hover" | "selected"; rev: number }) {
   void rev;
-  if (!target || !target.el.isConnected) return null;
+  if (!target || !alive(target.el)) return null;
   const f = lay.byId.get(target.screenId);
   if (!f) return null;
   const r = target.el.getBoundingClientRect();
