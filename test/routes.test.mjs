@@ -107,7 +107,7 @@ test("angular routes", () => {
   }), ["/", "/settings"]);
 });
 
-test("angular nested children join their parent", { todo: "{ path: 'users', children: [{ path: ':id' }] } drafts /:id, not /users/:id" }, () => {
+test("angular nested children join their parent", () => {
   assert.deepEqual(paths({
     "package.json": pkg("@angular/router"),
     "src/app/app.routes.ts": `import { Routes } from "@angular/router";

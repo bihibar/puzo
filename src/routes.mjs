@@ -114,12 +114,21 @@ function codeRoutes(files, dir) {
     if (src.length > 400000) continue;
     for (const m of src.matchAll(/create(?:Lazy)?FileRoute\(\s*['"`](\/[^'"`]*)['"`]/g)) out.push(m[1]);
     if (!/react-router|vue-router|@angular\/router|@solidjs\/router|@tanstack\/(react-)?router|<Route\b|createBrowserRouter|createRouter|RouterModule/.test(src)) continue;
-    let parent = "";
+    // JSX routes join the last absolute path; route objects ({ path, children: [...] }) join the
+    // route object they sit inside, found by how deep in braces each one is
+    let parent = "", depth = 0, at = 0;
+    const objs = [];
     for (const m of src.matchAll(/(?:<Route\b[^>]*?\spath=\{?\s*|\bpath\s*:\s*)['"`]([^'"`]*)['"`]/g)) {
       let p = m[1];
+      const obj = !m[0].startsWith("<");
+      if (obj) {
+        for (; at < m.index; at++) depth += src[at] === "{" ? 1 : src[at] === "}" ? -1 : 0;
+        while (objs.length && objs[objs.length - 1].depth >= depth) objs.pop();
+      }
       if (p === "*" || p === "**" || p.includes("*") || /^https?:/.test(p)) continue;
       if (p.startsWith("/")) parent = p.replace(/\/$/, "");
-      else p = `${parent}/${p}`;
+      else p = `${obj ? objs[objs.length - 1]?.path ?? "" : parent}/${p}`;
+      if (obj) objs.push({ depth, path: p.replace(/\/+$/, "") });
       out.push(p.replace(/^\/+/, "").replace(/\/+$/, ""));
     }
   }
