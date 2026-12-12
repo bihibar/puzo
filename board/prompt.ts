@@ -14,9 +14,10 @@ export function boxOf(n: Note): Box | null {
   return b && b.width + b.height > 0 ? b : null;
 }
 
+// keyed by the versioned url, so a recapture loads the new picture; a failed load is forgotten so it can be retried
 const images = new Map<string, Promise<HTMLImageElement>>();
 function image(src: string) {
-  if (!images.has(src)) images.set(src, new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }));
+  if (!images.has(src)) images.set(src, new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = (e) => { images.delete(src); rej(e); }; i.src = src; }));
   return images.get(src)!;
 }
 
@@ -24,7 +25,7 @@ function image(src: string) {
 async function crop(screen: Screen, id: string, b: Box | null | undefined): Promise<string | null> {
   if (!b) return null;
   try {
-    const img = await image(`/wall/screens/${screen.id}.png`);
+    const img = await image(`/wall/screens/${screen.id}.png?v=${screen.at ?? 0}`);
     const k = img.naturalWidth / screen.w;
     const x0 = Math.max(0, b.x - PAD), y0 = Math.max(0, b.y - PAD);
     const x1 = Math.min(screen.w, b.x + b.width + PAD), y1 = Math.min(img.naturalHeight / k, b.y + b.height + PAD);
