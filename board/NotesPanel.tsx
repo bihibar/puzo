@@ -161,7 +161,7 @@ export function NotesPanel({ list, resolved, tweaks, visible, newPages, skip, on
             <li key={s.id} className="note-group">
               <div className="note-screen-row">
                 <button className="note-screen" onClick={() => onOpen(s.id)}>
-                  <img src={`/wall/screens/${s.id}.small.jpg`} alt="" />
+                  <img src={`/wall/screens/${s.id}.small.jpg?v=${s.at ?? 0}`} alt="" />
                   <span>
                     <span className="note-screen-name">{i}. {s.name}</span>
                     <span className="note-screen-path">{s.project} / {s.topic}</span>

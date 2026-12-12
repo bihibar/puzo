@@ -183,7 +183,7 @@ function Preview({ s, token, rev, onFrame }: { s: Screen; token: Token | null; r
   return (
     <figure className="ds-card">
       <div ref={box} className="ds-shot" style={{ height: h * scale }}>
-        <iframe ref={frame} title={s.name} src={`/wall/snaps/${s.id}.html`} style={{ width: s.w, height: h, transform: `scale(${scale})` }} tabIndex={-1}
+        <iframe ref={frame} title={s.name} src={`/wall/snaps/${s.id}.html?v=${s.at ?? 0}`} style={{ width: s.w, height: h, transform: `scale(${scale})` }} tabIndex={-1}
           onLoad={(e) => { const d = e.currentTarget.contentDocument; setDoc(d); onFrame(key, s.id, d); }} />
       </div>
       <figcaption>

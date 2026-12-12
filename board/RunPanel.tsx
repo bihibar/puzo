@@ -184,7 +184,7 @@ export function MapStatus({ run, progress, recent, error, onCancel, onRetry, onD
         {recent.length > 0 && (
           <span className="map-film" aria-label="Latest screens">
             {recent.slice(0, 3).reverse().map((s) => (
-              <button key={s.id} onClick={() => onOpen(s.id)} title={s.name} aria-label={`Show ${s.name}`}><img src={`/wall/screens/${s.id}.small.jpg`} alt="" /></button>
+              <button key={s.id} onClick={() => onOpen(s.id)} title={s.name} aria-label={`Show ${s.name}`}><img src={`/wall/screens/${s.id}.small.jpg?v=${s.at ?? 0}`} alt="" /></button>
             ))}
           </span>
         )}

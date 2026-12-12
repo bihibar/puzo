@@ -193,14 +193,14 @@ export function AppView({ wall, projects, screenId, tool, rev, pins, fit, select
           <div className="browser-page" style={{ width: compare === "side" ? screen.w * scale * 2 + 16 : screen.w * scale, height: height * scale }}>
             {compare !== "off" && (
               <div className="pane pane-ref" style={{ width: other.w * scale, height: other.h * scale }}>
-                <iframe key={`ref:${other.id}:${against}`} title={`${other.name} (compare)`} src={`/wall/snaps/${other.id}.html`} tabIndex={-1}
+                <iframe key={`ref:${other.id}:${against}`} title={`${other.name} (compare)`} src={`/wall/snaps/${other.id}.html?v=${other.at ?? 0}`} tabIndex={-1}
                   style={{ width: other.w, height: other.h, transform: `scale(${scale})` }}
                   onLoad={(e) => { if (against !== "original") onFrame(`cmp:${other.id}`, other.id, e.currentTarget.contentDocument); }} />
                 <span className="pane-label">{against === "original" ? "Original" : other.name}</span>
               </div>
             )}
             <div className="pane pane-live" style={{ left: offset, width: screen.w * scale, height: screen.h * scale, clipPath: compare === "swipe" ? `inset(0 0 0 ${swipe * 100}%)` : undefined }}>
-              <iframe key={screen.id} title={screen.name} src={`/wall/snaps/${screen.id}.html`}
+              <iframe key={screen.id} title={screen.name} src={`/wall/snaps/${screen.id}.html?v=${screen.at ?? 0}`}
                 style={{ width: screen.w, height: screen.h, transform: `scale(${scale})` }}
                 onLoad={(e) => { bind(e.currentTarget, screen.id); setDoc(e.currentTarget.contentDocument); }} />
               {compare !== "off" && <span className="pane-label pane-label-live">With changes</span>}
