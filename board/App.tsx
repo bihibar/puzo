@@ -70,10 +70,9 @@ export function App() {
   const [query, setQuery] = useState("");
   const [rev, setRev] = useState(0);
   const [selected, setSelected] = useState<{ screenId: string; el: Element } | null>(null);
-  // a note being written (on `el`) or edited (`noteId`), shown under `box` on its screen
-  // a note being written (on `el`) or edited (`noteId`), shown under `box` on its screen; `scopes`
+  // a note being written (`draft`, read off its element when picked) or edited (`noteId`), shown under `box` on its screen; `scopes`
   // are the kinds it can be (this element, a new section beside it, the whole page)
-  const [composing, setComposing] = useState<{ screenId: string; box: Box; about: string; el?: Element; noteId?: string; text?: string; scopes?: Scope[]; scope?: Scope; place?: "before" | "after" } | null>(null);
+  const [composing, setComposing] = useState<{ screenId: string; box: Box; about: string; draft?: Note; noteId?: string; text?: string; scopes?: Scope[]; scope?: Scope; place?: "before" | "after" } | null>(null);
   // pages that don't exist yet, added on the board for an agent to build (pages.json in the wall)
   const [newPages, setNewPages] = useState<NewPage[]>([]);
   // items left out of the next prompt or run, by id (notes, style changes, tokens, new pages)
@@ -306,7 +305,8 @@ export function App() {
     setFocused(screenId);
     if (tool === "comment") {
       const r = el.getBoundingClientRect();
-      setComposing({ screenId, el, about: describe(el), box: { x: r.left, y: r.top, width: r.width, height: r.height }, scopes: ["element", "section", "page"] });
+      // read the element now: by save time its screen may have scrolled out of view and dropped its live copy
+      setComposing({ screenId, draft: noteFor(el, ""), about: describe(el), box: { x: r.left, y: r.top, width: r.width, height: r.height }, scopes: ["element", "section", "page"] });
     } else { setComposing(null); setTab("design"); }
   }, [tool]);
   useEffect(() => { if (tool !== "comment") setComposing(null); }, [tool]);
@@ -348,7 +348,7 @@ export function App() {
     const screen = wall?.screens.find((s) => s.id === c.screenId);
     if (c.noteId) changeNotes(c.screenId, list.map((n) => (n.id === c.noteId ? { ...n, comment: text, ...(n.scope === "section" ? { place } : {}) } : n)));
     else if (scope === "page" && screen) changeNotes(c.screenId, [...list, pageNote(screen, text)]);
-    else if (c.el?.isConnected) changeNotes(c.screenId, [...list, noteFor(c.el, text, scope === "section" ? "section" : "element", place)]);
+    else if (c.draft) changeNotes(c.screenId, [...list, { ...c.draft, comment: text, timestamp: Date.now(), ...(scope === "section" ? { scope, place } : {}) }]);
     setComposing(null);
     setTab("changes");
   }, [composing, notes, changeNotes, wall]);
