@@ -23,8 +23,10 @@ function read() {
 
 function write(list) {
   fs.mkdirSync(home(), { recursive: true });
-  fs.writeFileSync(`${file()}.tmp`, JSON.stringify(list, null, 1));
-  fs.renameSync(`${file()}.tmp`, file());
+  // per process, so two Puzos saving at once don't rename each other's temp file away
+  const tmp = `${file()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(list, null, 1));
+  fs.renameSync(tmp, file());
 }
 
 const alive = (pid) => {
