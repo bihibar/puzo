@@ -6,21 +6,10 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "puzo" }],
-  // Accounts, sessions, projects and the waitlist. Create it with
-  // `npx wrangler d1 create puzo` and put the id it prints here.
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "puzo",
-      "database_id": "5914606f-f171-41f7-9277-31b3dd4af08a",
-      "migrations_dir": "migrations"
-    }
-  ],
-  // The site lives at trypuzo.com; www goes there too (proxy.ts).
+  // The site lives at trypuzo.com; www goes there too (next.config.ts).
   "routes": [
     { "pattern": "trypuzo.com", "custom_domain": true },
     { "pattern": "www.trypuzo.com", "custom_domain": true }
   ],
-  "vars": { "BETTER_AUTH_URL": "https://trypuzo.com" },
   "observability": { "enabled": true }
 }
