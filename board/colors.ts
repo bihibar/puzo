@@ -63,6 +63,9 @@ export function oklchToRgb(L: number, C: number, H: number, a = 1): RGB {
 // --- parse / format -------------------------------------------------------------------------------
 const num = (s: string, scale = 1) => (s.trim().endsWith("%") ? parseFloat(s) / 100 : parseFloat(s) / scale);
 const alphaOf = (s?: string) => (s === undefined || s.trim() === "" ? 1 : clamp01(num(s)));
+// Channels without the "/" separator; fewer than 3, or any that don't parse, means not a colour.
+const parts = (body: string) => { const p = body.replaceAll(",", " ").replaceAll("/", " / ").split(/\s+/).filter((x) => x && x !== "/"); return p.length >= 3 ? p : null; };
+const fin = (c: RGB) => ([c.r, c.g, c.b, c.a].every(Number.isFinite) ? c : null);
 
 /** Any CSS colour the picker might meet. Unusual syntax (named colours, color-mix) goes through a canvas. */
 export function parseColor(input: string): RGB | null {
@@ -75,13 +78,12 @@ export function parseColor(input: string): RGB | null {
     const n = (i: number) => parseInt(h.slice(i, i + 2), 16) / 255;
     return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? n(6) : 1 };
   }
-  const parts = (body: string) => body.replace(/,/g, " ").replace(/\//g, " / ").split(/\s+/).filter(Boolean);
   m = s.match(/^rgba?\((.*)\)$/);
-  if (m) { const p = parts(m[1]).filter((x) => x !== "/"); return { r: clamp01(num(p[0], 255)), g: clamp01(num(p[1], 255)), b: clamp01(num(p[2], 255)), a: alphaOf(p[3]) }; }
+  if (m) { const p = parts(m[1]); return p && fin({ r: clamp01(num(p[0], 255)), g: clamp01(num(p[1], 255)), b: clamp01(num(p[2], 255)), a: alphaOf(p[3]) }); }
   m = s.match(/^hsla?\((.*)\)$/);
-  if (m) { const p = parts(m[1]).filter((x) => x !== "/"); return hslToRgb(parseFloat(p[0]), clamp01(num(p[1], 100)), clamp01(num(p[2], 100)), alphaOf(p[3])); }
+  if (m) { const p = parts(m[1]); return p && fin(hslToRgb(Number.parseFloat(p[0]), clamp01(num(p[1], 100)), clamp01(num(p[2], 100)), alphaOf(p[3]))); }
   m = s.match(/^oklch\((.*)\)$/);
-  if (m) { const p = parts(m[1]).filter((x) => x !== "/"); return oklchToRgb(num(p[0]), parseFloat(p[1]), parseFloat(p[2]) || 0, alphaOf(p[3])); }
+  if (m) { const p = parts(m[1]); return p && fin(oklchToRgb(num(p[0]), Number.parseFloat(p[1]), Number.parseFloat(p[2]) || 0, alphaOf(p[3]))); }
   const c = document.createElement("canvas"); c.width = c.height = 1;
   const g = c.getContext("2d", { willReadFrequently: true })!;
   g.fillStyle = "#010203"; g.fillStyle = s;

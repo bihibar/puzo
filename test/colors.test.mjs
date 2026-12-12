@@ -58,7 +58,7 @@ test("parseColor rejects hex of the wrong length", () => {
   assert.equal(parseColor("#1234567"), null);
 });
 
-test("parseColor rejects rgb() with missing or non-numeric channels", { todo: "returns NaN channels instead of null" }, () => {
+test("parseColor rejects rgb() with missing or non-numeric channels", () => {
   assert.equal(parseColor("rgb(1 2)"), null);
   assert.equal(parseColor("rgb(red green blue)"), null);
 });
