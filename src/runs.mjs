@@ -4,7 +4,7 @@
 //            folder you are working in is never touched. Opening the pull request is a second,
 //            separate step: nothing is pushed until it is asked for.
 //   map      finds the app's screens and captures them into the wall. It runs in the repository
-//            itself (it needs the dev server) but is told to write only inside .puzo/.
+//            itself (it needs the dev server) but can only edit files inside .puzo/.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,13 +18,14 @@ import { draftPlan } from "./routes.mjs";
 const CAPTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "capture.mjs");
 
 // Claude Code runs headless here, so it can only use what is allowed up front. Edits are
-// accepted (they land in the worktree, or in .puzo/); shell commands are limited to the
+// accepted in the worktree; mapping runs in the repository itself, so its edits are allowed
+// only inside .puzo/ and everything else is denied. Shell commands are limited to the
 // project's own scripts and read-only git.
 const SCRIPTS = ["Bash(npm run:*)", "Bash(npm test:*)", "Bash(npm ci:*)", "Bash(npm install:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(bun:*)"];
 const CHANGES = [...SCRIPTS, "Bash(npx tsc:*)", "Bash(npx eslint:*)", "Bash(npx prettier:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
   // to show the result: start this copy's dev server and capture the changed screens
   "Bash(PUZO_BASE_URL=*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
-const MAPPING = [...SCRIPTS, "Bash(node .puzo/capture.mjs:*)", "Bash(PUZO_BASE_URL=*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
+const MAPPING = [...SCRIPTS, "Edit(.puzo/**)", "Bash(node .puzo/capture.mjs:*)", "Bash(PUZO_BASE_URL=*)", "Bash(curl:*)", "Bash(lsof:*)", "Bash(sleep:*)", "Bash(kill:*)"];
 
 const first = (s, n = 160) => { const l = String(s ?? "").trim().split("\n")[0]; return l.length > n ? `${l.slice(0, n - 1)}…` : l; };
 const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).pop() || "";
@@ -77,9 +78,9 @@ export function createRunner({ repo, wallDir, tools, claudeBin = "claude" }) {
 The person started this app themselves at ${base}, with everything it needs (its backend, its data, any sign-in). Capture from there: don't start, stop or restart a dev server or anything else, and don't change the port. Every \`node .puzo/capture.mjs\` run already gets \`PUZO_BASE_URL=${base}\`; keep \`BASE\` in the script reading it. If ${base} stops answering, say so in your report and stop.
 ` : "";
 
-  function launch(cwd, prompt, allowed, extra = [], env = {}) {
+  function launch(cwd, prompt, allowed, extra = [], env = {}, mode = "acceptEdits") {
     return new Promise((resolve) => {
-      const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--allowedTools", ...allowed, ...extra];
+      const args = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", mode, "--allowedTools", ...allowed, ...extra];
       let buf = "", err = "";
       try { child = spawn(claudeBin, args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } }); }
       catch (e) { return resolve({ code: 1, err: String(e?.message || e) }); }
@@ -235,7 +236,7 @@ If the app can't be started here, skip this and say so in one line after the rep
       note(fresh.length ? `${fresh.length} new page${fresh.length === 1 ? "" : "s"} in the code. Claude is adding ${fresh.length === 1 ? "it" : "them"}` : "Claude is checking what changed");
       const model = process.env.PUZO_MAP_MODEL || "sonnet";
       const base = appBase();
-      const out = await launch(repo.root, updatePrompt({ capture: CAPTURE, newPages: fresh, changedFiles: found?.changedFiles ?? 0, since: found?.since ?? null }) + useRunning(base), MAPPING, model ? ["--model", model] : [], base ? { PUZO_BASE_URL: base } : {});
+      const out = await launch(repo.root, updatePrompt({ capture: CAPTURE, newPages: fresh, changedFiles: found?.changedFiles ?? 0, since: found?.since ?? null }) + useRunning(base), MAPPING, model ? ["--model", model] : [], base ? { PUZO_BASE_URL: base } : {}, "dontAsk");
       return finishMap(out);
     }
 
@@ -252,7 +253,7 @@ If the app can't be started here, skip this and say so in one line after the rep
     // Mapping is reading and listing, which Sonnet does quickly. PUZO_MAP_MODEL picks another.
     const model = process.env.PUZO_MAP_MODEL || "sonnet";
     const base = appBase();
-    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE, draft: draft.length }) + useRunning(base), MAPPING, model ? ["--model", model] : [], base ? { PUZO_BASE_URL: base } : {});
+    const out = await launch(repo.root, mapPrompt({ name: repo.name, capture: CAPTURE, draft: draft.length }) + useRunning(base), MAPPING, model ? ["--model", model] : [], base ? { PUZO_BASE_URL: base } : {}, "dontAsk");
     return finishMap(out);
   }
 
