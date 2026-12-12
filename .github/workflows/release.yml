@@ -1,0 +1,36 @@
+name: Release to npm
+
+# push a tag like v0.1.20 that matches package.json's version, and puzo-cli is published from CI
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing: no long-lived npm token, and a provenance statement
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Tag matches package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="v$(node -p 'require("./package.json").version')"
+          if [ "$TAG" != "$VERSION" ]; then echo "::error::Tag $TAG doesn't match package.json ($VERSION)."; exit 1; fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test --if-present
+      - run: npm publish --provenance --access public
