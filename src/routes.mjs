@@ -112,7 +112,13 @@ function codeRoutes(files, dir) {
     let src = "";
     try { src = fs.readFileSync(path.join(dir, f), "utf8"); } catch { continue; }
     if (src.length > 400000) continue;
-    for (const m of src.matchAll(/create(?:Lazy)?FileRoute\(\s*['"`](\/[^'"`]*)['"`]/g)) out.push(m[1]);
+    // TanStack: '/posts/' (index) and '/posts' (its layout) are one page; pathless _layout
+    // segments aren't in the URL, and a route made only of them is a layout, not a page
+    for (const m of src.matchAll(/create(?:Lazy)?FileRoute\(\s*['"`](\/[^'"`]*)['"`]/g)) {
+      const segs = m[1].split("/").filter(Boolean);
+      const kept = segs.filter((s) => !s.startsWith("_"));
+      if (!segs.length || kept.length) out.push(kept.join("/"));
+    }
     if (!/react-router|vue-router|@angular\/router|@solidjs\/router|@tanstack\/(react-)?router|<Route\b|createBrowserRouter|createRouter|RouterModule/.test(src)) continue;
     let parent = "";
     for (const m of src.matchAll(/(?:<Route\b[^>]*?\spath=\{?\s*|\bpath\s*:\s*)['"`]([^'"`]*)['"`]/g)) {
