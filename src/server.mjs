@@ -27,8 +27,14 @@ async function projectCard(p) {
   };
 }
 
+// one start per project at a time: a second click or tab waits on the first instead of spawning another
+const starting = new Map();
 /** Starts Puzo for a project that isn't running, and waits for it to answer. */
-async function openProject(key) {
+function openProject(key) {
+  if (!starting.has(key)) starting.set(key, startProject(key).finally(() => starting.delete(key)));
+  return starting.get(key);
+}
+async function startProject(key) {
   const p = registry.find(key);
   if (!p) return null;
   const listed = () => registry.projects().find((x) => x.key === key);
