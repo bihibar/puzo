@@ -456,19 +456,19 @@ export function App() {
   if (!wall) return <div className="loading" />;
   const screen = selected ? wall.screens.find((s) => s.id === selected.screenId) : null;
   // what goes into the prompt: everything open, less what was left out
-  const sendNotes: Notes = Object.fromEntries(Object.entries(notes).map(([k, l]) => [k, l.filter((n) => !skip.has(n.id))]));
-  const sendTweaks: Tweaks = { tokens: Object.fromEntries(Object.entries(tweaks.tokens).filter(([k]) => !skip.has(k))), elements: tweaks.elements.filter((e) => !skip.has(e.id)) };
+  // (notes and style changes are left out by entries(), after numbering, so the prompt's numbers match the pins)
+  const sendTweaks: Tweaks = { ...tweaks, tokens: Object.fromEntries(Object.entries(tweaks.tokens).filter(([k]) => !skip.has(k))) };
   const sendPages = pendingPages.filter((p) => !skip.has(p.id));
   const sendCount = Math.max(0, count - [...skip].filter((id) => list.some((e) => e.items.some((it) => (it.kind === "note" ? it.n.id : it.t.id) === id)) || id in tweaks.tokens || pendingPages.some((p) => p.id === id)).length);
   /** The prompt's item numbers and the ids they stand for, so a run's report can be matched back. */
   const itemsOf = () => {
     const m: Record<string, string> = {};
-    for (const e of entries(wall, sendNotes, sendTweaks)) for (const it of e.items) m[it.num] = it.kind === "note" ? it.n.id : it.t.id;
+    for (const e of entries(wall, notes, tweaks, skip)) for (const it of e.items) m[it.num] = it.kind === "note" ? it.n.id : it.t.id;
     Object.keys(sendTweaks.tokens).forEach((k, i) => { m[`D.${i + 1}`] = k; });
     sendPages.forEach((p, i) => { m[`P.${i + 1}`] = p.id; });
     return m;
   };
-  const copy = async () => (await buildPrompt(wall, sendNotes, sendTweaks, tokens, undefined, sendPages)).text;
+  const copy = async () => (await buildPrompt(wall, notes, sendTweaks, tokens, undefined, sendPages, skip)).text;
   const copyScreen = async (id: string) => (await buildPrompt(wall, notes, tweaks, tokens, id)).text;
   const canRun = !!companion.status?.canRun;
   const hasNotes = Object.values(notes).some((l) => l.some((n) => n.status !== "resolved"));
@@ -479,8 +479,8 @@ export function App() {
     if (busy || !sendCount) return;
     setStarting(true);
     try {
-      const { text } = await buildPrompt(wall, sendNotes, sendTweaks, tokens, undefined, sendPages);
-      const sent = entries(wall, sendNotes, sendTweaks);
+      const { text } = await buildPrompt(wall, notes, sendTweaks, tokens, undefined, sendPages, skip);
+      const sent = entries(wall, notes, tweaks, skip);
       const screens = sent.length, tokenCount = Object.keys(sendTweaks.tokens).length, pageCount = sendPages.length, items = sent.reduce((n, e) => n + e.items.length, 0);
       const label = `Puzo: ${[items && `${items} change${items === 1 ? "" : "s"} on ${screens} screen${screens === 1 ? "" : "s"}`, pageCount && `${pageCount} new page${pageCount === 1 ? "" : "s"}`, tokenCount && `${tokenCount} token change${tokenCount === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}`;
       const pathOf = (u: string) => { try { return new URL(u, "http://x").pathname; } catch { return "/"; } };

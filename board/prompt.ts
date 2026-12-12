@@ -44,8 +44,9 @@ export const isResolved = (n: Note) => n.status === "resolved";
 export type Entry = { kind: "note"; n: Note; num: string } | { kind: "tweak"; t: ElementTweak; num: string };
 export type ScreenEntries = { s: Screen; i: number; items: Entry[] };
 
-/** Screens with notes or style changes, numbered the way the prompt numbers them (1.1, 1.2 …). */
-export function entries(wall: Wall, notes: Notes, tweaks: Tweaks): ScreenEntries[] {
+/** Screens with notes or style changes, numbered the way the prompt numbers them (1.1, 1.2 …).
+ *  Items in `skip` are left out after numbering, so the rest keep the numbers their pins show. */
+export function entries(wall: Wall, notes: Notes, tweaks: Tweaks, skip?: Set<string>): ScreenEntries[] {
   const out: ScreenEntries[] = [];
   for (const s of wall.screens) {
     const ns = (notes[s.id] ?? []).filter((n) => !isResolved(n)), ts = tweaks.elements.filter((t) => t.screenId === s.id && hasChanges(t));
@@ -57,7 +58,7 @@ export function entries(wall: Wall, notes: Notes, tweaks: Tweaks): ScreenEntries
     ];
     out.push({ s, i, items });
   }
-  return out;
+  return skip ? out.map((e) => ({ ...e, items: e.items.filter((it) => !skip.has(it.kind === "note" ? it.n.id : it.t.id)) })).filter((e) => e.items.length) : out;
 }
 
 export type PromptResult = { text: string; file?: string };
@@ -207,8 +208,8 @@ export function renderPrompt(wall: Wall, list: ScreenEntries[], tweaks: Tweaks, 
 }
 
 /** The prompt for everything open, or (with `only`) for one screen, numbered the way the Changes list numbers it. */
-export async function buildPrompt(wall: Wall, notes: Notes, tweaks: Tweaks, tokens: Token[] | null, only?: string, pages: NewPage[] = []): Promise<PromptResult> {
-  const list = entries(wall, notes, tweaks).filter((e) => !only || e.s.id === only);
+export async function buildPrompt(wall: Wall, notes: Notes, tweaks: Tweaks, tokens: Token[] | null, only?: string, pages: NewPage[] = [], skip?: Set<string>): Promise<PromptResult> {
+  const list = entries(wall, notes, tweaks, skip).filter((e) => !only || e.s.id === only);
   const crops = new Map<string, string | null>();
   await Promise.all(list.flatMap(({ s, items }) => items.filter((e) => !(e.kind === "note" && e.n.scope === "page")).map(async (e) => {
     const id = e.kind === "note" ? e.n.id : e.t.id;
