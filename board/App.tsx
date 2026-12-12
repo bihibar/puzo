@@ -511,7 +511,7 @@ export function App() {
     }
     act("changes", tab === "changes" ? "Show design" : "Show changes", () => setTab((t) => (t === "changes" ? "design" : "changes")), "N");
     if (page !== "screens") act("go-screens", "Go to Screens", () => goPage("screens"));
-    if (page !== "app" && appUrl) act("go-app", "Go to App", () => goPage("app"));
+    if (page !== "app" && wall.screens.some((s) => s.snapshot)) act("go-app", "Go to App", () => goPage("app"));
     if (page !== "design") act("go-design", "Go to Design system", () => goPage("design"), "D");
     act("copy", "Copy the prompt", () => { void copy().then((t) => navigator.clipboard.writeText(t)); });
     act("help", "Keyboard shortcuts", () => setHelp({ instant: true }), "?");
@@ -652,8 +652,17 @@ export function App() {
           </>
         ) : page === "app" ? (
           <>
-            <AppView wall={wall} projects={projects} screenId={appScreen} tool={tool} rev={rev} pins={pins} fit={appFit} selected={selected} slot={leftSlot} composer={composer}
-              onNavigate={openApp} onFrame={onFrame} onPick={onPick} onScale={noop} />
+            {wall.screens.some((s) => s.snapshot) ? (
+              <AppView wall={wall} projects={projects} screenId={appScreen} tool={tool} rev={rev} pins={pins} fit={appFit} selected={selected} slot={leftSlot} composer={composer}
+                onNavigate={openApp} onFrame={onFrame} onPick={onPick} onScale={noop} />
+            ) : (
+              <div className="empty-wall">
+                <span className="empty-mark"><Icon name="desktop" size={22} /></span>
+                <h2>No captured screens yet</h2>
+                <p>Once a screen is captured, you can walk through it here like the real app.</p>
+                <button className="secondary" onClick={() => goPage("screens")}>Go to Screens</button>
+              </div>
+            )}
             <div className="dock" role="toolbar" aria-label="Tools">
               {panelButtons}
               {toolButtons}
