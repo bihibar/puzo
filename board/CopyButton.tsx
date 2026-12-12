@@ -3,6 +3,13 @@ import { Icon } from "./icons";
 
 type State = "idle" | "working" | "done" | "error";
 
+/** Safari only allows a clipboard write inside the click itself, so call this before any await and
+ *  hand it a promise of the text instead of writing after the wait. */
+export async function copyText(text: Promise<string>) {
+  try { await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]); }
+  catch { await navigator.clipboard.writeText(await text); }
+}
+
 /** Copies the prompt; the label crossfades (with a little blur) to say it worked. */
 export function CopyButton({ count, onCopy, quiet }: { count: number; onCopy: () => Promise<string>; quiet?: boolean }) {
   const [state, setState] = useState<State>("idle");
@@ -10,15 +17,8 @@ export function CopyButton({ count, onCopy, quiet }: { count: number; onCopy: ()
     if (state === "working") return;
     setState("working");
     try {
-      // Building the prompt takes a moment (crops are saved first). Safari only allows a
-      // clipboard write inside the click itself, so hand it a promise of the text now
-      // instead of writing after the wait.
-      const text = onCopy();
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((t) => new Blob([t], { type: "text/plain" })) })]);
-      } catch {
-        await navigator.clipboard.writeText(await text);
-      }
+      // building the prompt takes a moment (crops are saved first)
+      await copyText(onCopy());
       setState("done");
     } catch { setState("error"); }
     setTimeout(() => setState("idle"), 1800);

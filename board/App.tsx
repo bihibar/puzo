@@ -14,7 +14,7 @@ import { Popover } from "./Popover";
 import { MARK_RECTS } from "./logo-shapes";
 import { Toast, type ToastMsg } from "./Toast";
 import { ScreenList } from "./ScreenList";
-import { CopyButton } from "./CopyButton";
+import { CopyButton, copyText } from "./CopyButton";
 import { Icon, type IconName } from "./icons";
 import { layout } from "./layout";
 import { boxOf, buildPrompt, entries, isResolved } from "./prompt";
@@ -513,7 +513,7 @@ export function App() {
     if (page !== "screens") act("go-screens", "Go to Screens", () => goPage("screens"));
     if (page !== "app" && appUrl) act("go-app", "Go to App", () => goPage("app"));
     if (page !== "design") act("go-design", "Go to Design system", () => goPage("design"), "D");
-    act("copy", "Copy the prompt", () => { void copy().then((t) => navigator.clipboard.writeText(t)); });
+    act("copy", "Copy the prompt", () => { copyText(copy()).catch(() => say("Couldn't copy the prompt")); });
     act("help", "Keyboard shortcuts", () => setHelp({ instant: true }), "?");
     if (wall.screens.length) {
       const download = (q: string) => { const a = document.createElement("a"); a.href = `/api/export${q}`; a.download = ""; a.click(); };
