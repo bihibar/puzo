@@ -114,7 +114,12 @@ export const CHANNEL_LABELS: Record<Format, string[]> = { hex: ["Hex"], rgb: ["R
 /** CSS for a set of channel strings in a format; returns null if a field doesn't parse. */
 export function cssFrom(f: Format, ch: Channels, a: number): string | null {
   const n = ch.map((x) => parseFloat(x));
-  if (f === "hex") { const h = ch[0].replace(/^#/, ""); return /^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(h) ? `#${h.toLowerCase()}${a < 1 ? hex2(a) : ""}` : null; }
+  if (f === "hex") {
+    let h = ch[0].replace(/^#/, "").toLowerCase();
+    if (!/^[0-9a-f]{3}([0-9a-f]{3})?$/.test(h)) return null;
+    if (a < 1 && h.length === 3) h = h.replace(/./g, "$&$&"); // #rgb + 2 alpha digits isn't CSS; widen to #rrggbbaa
+    return `#${h}${a < 1 ? hex2(a) : ""}`;
+  }
   if (n.some((v) => !Number.isFinite(v))) return null;
   if (f === "rgb") return `rgb(${n.map((v) => Math.round(Math.min(255, Math.max(0, v)))).join(" ")}${alphaPart(a)})`;
   if (f === "hsl") return `hsl(${round(n[0])} ${round(n[1], 1)}% ${round(n[2], 1)}%${alphaPart(a)})`;
