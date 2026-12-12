@@ -104,8 +104,6 @@ const originOf = (s) => { try { return new URL(s); } catch { return null; } };
 export function serve(dir, port, opts = {}) {
   const { repo = null, tools = null, refreshTools = null, runner = null, appUrl = null } = opts;
   const app = appUrl ? originOf(appUrl)?.origin : null;
-  // The web app, or any page served from this machine, may read the status.
-  const mayRead = (origin) => { const u = originOf(origin); return !!u && (u.origin === app || (u.protocol === "http:" && LOCAL.test(u.hostname))); };
   const notesFile = path.join(dir, "notes.json");
   const send = (res, code, data, type = "application/json") => { res.writeHead(code, { "content-type": type, "cache-control": "no-store" }); res.end(typeof data === "string" || Buffer.isBuffer(data) ? data : JSON.stringify(data)); };
   const file = (res, f, immutable) => {
@@ -127,7 +125,7 @@ export function serve(dir, port, opts = {}) {
       const p = decodeURIComponent(url.pathname);
 
       if (p === "/api/status") {
-        if (origin && mayRead(origin)) { res.setHeader("access-control-allow-origin", origin); res.setHeader("vary", "origin"); }
+        if (origin && origin === app) { res.setHeader("access-control-allow-origin", origin); res.setHeader("vary", "origin"); }
         if (req.method === "OPTIONS") { res.setHeader("access-control-allow-private-network", "true"); res.setHeader("access-control-allow-methods", "GET"); return send(res, 204, ""); }
         const wall = loadWall(dir);
         const now = refreshTools ? await refreshTools() : tools;
