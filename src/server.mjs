@@ -50,7 +50,7 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".json": "application/json", ".md": "text/markdown; charset=utf-8", ".ico": "image/x-icon" };
 const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
 const body = (req) => new Promise((res, rej) => { const c = []; req.on("data", (d) => c.push(d)); req.on("end", () => res(Buffer.concat(c))); req.on("error", rej); });
-const safe = (s) => /^[\w.-]+$/.test(s);
+const safe = (s) => /^[\w.-]+$/.test(s) && !/^\.+$/.test(s);
 // A snapshot is a picture of a page, not the page: links, forms and focus jumps stay put.
 const INERT = `<script>(()=>{const stop=e=>{if(e.target.closest&&e.target.closest("a[href],form,button[type=submit]"))e.preventDefault()};addEventListener("click",stop,true);addEventListener("submit",e=>e.preventDefault(),true);addEventListener("auxclick",stop,true)})()</script>`;
 
