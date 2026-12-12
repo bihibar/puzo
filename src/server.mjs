@@ -2,6 +2,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { RunError } from "./runs.mjs";
 import { idOf } from "./capture.mjs";
@@ -53,6 +54,9 @@ const body = (req) => new Promise((res, rej) => { const c = []; req.on("data", (
 const safe = (s) => /^[\w.-]+$/.test(s);
 // A snapshot is a picture of a page, not the page: links, forms and focus jumps stay put.
 const INERT = `<script>(()=>{const stop=e=>{if(e.target.closest&&e.target.closest("a[href],form,button[type=submit]"))e.preventDefault()};addEventListener("click",stop,true);addEventListener("submit",e=>e.preventDefault(),true);addEventListener("auxclick",stop,true)})()</script>`;
+// the scroll restore snapshot.mjs adds, numbers only, so a page can't pass its own script off as it
+const RESTORE = /<script>(addEventListener\("load",\(\)=>\{const a=document\.querySelectorAll\("\*"\);for\(const\[i,t,l\]of [\d.,\[\]e+-]*\)\{if\(a\[i\]\)\{a\[i\]\.scrollTop=t;a\[i\]\.scrollLeft=l\}\}\}\))<\/script>/g;
+const sha = (s) => `'sha256-${crypto.createHash("sha256").update(s).digest("base64")}'`;
 
 export function loadWall(dir) {
   const cfg = readJSON(path.join(dir, "puzo.json"), {});
@@ -267,7 +271,11 @@ export function serve(dir, port, opts = {}) {
         if (rel[0] === "snaps" && rel[1]?.endsWith(".html")) {
           const f = path.join(dir, ...rel);
           if (!fs.existsSync(f)) return send(res, 404, { error: "not found" });
-          return send(res, 200, fs.readFileSync(f, "utf8").replace(/<\/body>(?![\s\S]*<\/body>)/, `${INERT}</body>`), TYPES[".html"]);
+          const html = fs.readFileSync(f, "utf8").replace(/<\/body>(?![\s\S]*<\/body>)/, `${INERT}</body>`);
+          // same origin as the board: only Puzo's own scripts run, not the page's inline handlers
+          const ours = [INERT.slice(8, -9), ...[...html.matchAll(RESTORE)].map((x) => x[1])].map(sha);
+          res.setHeader("content-security-policy", `${res.getHeader("content-security-policy")}; script-src ${ours.join(" ")}; object-src 'none'`);
+          return send(res, 200, html, TYPES[".html"]);
         }
         return file(res, path.join(dir, ...rel), rel[0] === "assets");
       }
