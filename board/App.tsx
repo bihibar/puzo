@@ -511,7 +511,7 @@ export function App() {
     }
     act("changes", tab === "changes" ? "Show design" : "Show changes", () => setTab((t) => (t === "changes" ? "design" : "changes")), "N");
     if (page !== "screens") act("go-screens", "Go to Screens", () => goPage("screens"));
-    if (page !== "app" && appUrl) act("go-app", "Go to App", () => goPage("app"));
+    if (page !== "app" && wall.screens.some((x) => x.snapshot)) act("go-app", "Go to App", () => goPage("app"));
     if (page !== "design") act("go-design", "Go to Design system", () => goPage("design"), "D");
     act("copy", "Copy the prompt", () => { void copy().then((t) => navigator.clipboard.writeText(t)); });
     act("help", "Keyboard shortcuts", () => setHelp({ instant: true }), "?");

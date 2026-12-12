@@ -62,5 +62,5 @@ It can start an agent on your code, so it trusts very little:
 
 - It listens on `127.0.0.1` only and rejects requests whose `Host` isn't localhost.
 - Anything that changes state must come from the board itself. Other websites can't start runs, edit notes or read responses.
-- Only trypuzo.com and pages on your own machine may show the board in a frame or read its status.
+- Only pages on your own machine may show the board in a frame or read its status (plus one more origin if you set `PUZO_APP_URL`).
 - Claude Code runs with file edits accepted. For shell commands Puzo allows the project's own package scripts and read-only git; Claude Code's own rules and your Claude Code settings still apply on top, so it can also run what those allow (for example reading files).
