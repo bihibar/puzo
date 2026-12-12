@@ -242,8 +242,9 @@ export function serve(dir, port, opts = {}) {
       }
       const m = p.match(/^\/api\/notes\/([\w-]+)$/);
       if (m && req.method === "PUT") {
-        const all = readJSON(notesFile, {});
+        // body first, so parallel saves don't each write over the others with a stale file
         const list = JSON.parse((await body(req)).toString() || "[]");
+        const all = readJSON(notesFile, {});
         if (list.length) all[m[1]] = list; else delete all[m[1]];
         fs.writeFileSync(notesFile, JSON.stringify(all, null, 1));
         return send(res, 200, { ok: true });
