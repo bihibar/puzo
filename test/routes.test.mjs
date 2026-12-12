@@ -43,7 +43,7 @@ test("next app router: groups, dynamic segments, slots, private folders, 404", (
   ]);
 });
 
-test("next app router: only page files are pages", { todo: "app/homepage.tsx drafts /home, app/dashboard/dashboard-page.tsx drafts /dashboard/dashboard-" }, () => {
+test("next app router: only page files are pages", () => {
   assert.deepEqual(paths({ "package.json": pkg("next"), "app/page.tsx": "", "app/dashboard/dashboard-page.tsx": "", "app/homepage.tsx": "" }), ["/"]);
 });
 
