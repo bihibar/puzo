@@ -24,6 +24,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "test": "node --test",
     "prepare": "vite build"
   },
   "peerDependencies": {
