@@ -10,8 +10,9 @@ import { repoInfo, findTools } from "../src/repo.mjs";
 import { createRunner } from "../src/runs.mjs";
 import * as registry from "../src/registry.mjs";
 
-// The hosted web app. Set PUZO_APP_URL to use another one, e.g. http://localhost:3000 in development.
-const APP_URL = (process.env.PUZO_APP_URL || "https://trypuzo.com").replace(/\/+$/, "");
+// A web page that may show the board in a frame and read its status. None by default: trypuzo.com
+// doesn't, and pages on this computer always may. Set PUZO_APP_URL to allow one, e.g. http://localhost:3000.
+const APP_URL = process.env.PUZO_APP_URL ? process.env.PUZO_APP_URL.replace(/\/+$/, "") : null;
 
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };

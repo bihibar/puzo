@@ -6,8 +6,9 @@ const nextConfig: NextConfig = {
   turbopack: { root: path.resolve(import.meta.dirname) },
   // www.trypuzo.com and the old address go to trypuzo.com, keeping the path
   async redirects() {
-    // Puzo runs on people's own computers with no account, so the old account pages go home
-    const noAccounts = ["/sign-in", "/welcome", "/onboarding/:path*", "/projects", "/projects/:path*"].map((source) => ({
+    // Puzo runs on people's own computers with no account, so the old account pages
+    // and their APIs go home
+    const noAccounts = ["/sign-in", "/welcome", "/onboarding/:path*", "/projects", "/projects/:path*", "/api/:path*"].map((source) => ({
       source,
       destination: "/",
       permanent: false,
@@ -23,6 +24,5 @@ const nextConfig: NextConfig = {
 
 export default nextConfig
 
-// `next dev` reads the same bindings as the deployed Worker (the D1 database),
-// from a local copy wrangler keeps in .wrangler/.
+// `next dev` gets the same bindings as the deployed Worker, from wrangler.jsonc.
 import("@opennextjs/cloudflare").then((m) => m.initOpenNextCloudflareForDev())
