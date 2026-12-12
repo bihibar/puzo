@@ -18,6 +18,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # a manual run can pick any branch; only main ever goes live
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 15
     # add required reviewers to this environment in the repo settings to approve each deploy
     environment:
