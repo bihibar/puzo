@@ -28,6 +28,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # the capture test drives a real headless Chromium, at the version playwright-core pins
+      - run: npx --no-install playwright-core install --with-deps --only-shell chromium
       - run: npm test --if-present
       - run: npm run build
       - run: npm audit --audit-level=high
