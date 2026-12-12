@@ -451,9 +451,9 @@ const FrameView = memo(function FrameView({ f, idx, n, tier, dim, current, after
       </button>
       <div className="frame-body" onClick={isLive && loaded ? undefined : onClick}>
         {after && <span className="frame-after" aria-hidden>After</span>}
-        {tier !== "none" && !(isLive && loaded) && <img key={after ? "after" : "before"} src={after ? `${after}/${f.s.id}.preview.jpg` : `/wall/screens/${f.s.id}.${img}.jpg`} alt="" draggable={false} decoding="async" onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />}
+        {tier !== "none" && !(isLive && loaded) && <img key={after ? "after" : "before"} src={after ? `${after}/${f.s.id}.preview.jpg` : `/wall/screens/${f.s.id}.${img}.jpg?v=${f.s.at ?? 0}`} alt="" draggable={false} decoding="async" onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />}
         {isLive && (
-          <iframe title={f.s.name} src={`/wall/snaps/${f.s.id}.html`} data-loaded={loaded || undefined}
+          <iframe title={f.s.name} src={`/wall/snaps/${f.s.id}.html?v=${f.s.at ?? 0}`} data-loaded={loaded || undefined}
             onLoad={(e) => {
               const el = e.currentTarget;
               // a copy that renders nothing (an app that hides itself until its scripts run, say)
