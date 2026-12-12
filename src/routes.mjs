@@ -140,7 +140,8 @@ function serverRoutes(root) {
     } else if (f === "config/routes.rb") {
       const src = read(f);
       for (const m of src.matchAll(/^\s*get\s+['"]\/?([^'"]+)['"]/gm)) out.push(m[1]);
-      for (const m of src.matchAll(/^\s*resources?\s+:(\w+)/gm)) out.push(m[1], `${m[1]}/new`, `${m[1]}/:id`);
+      // resources :posts has /posts/:id; a singular resource :profile has no id
+      for (const m of src.matchAll(/^\s*resource(s?)\s+:(\w+)/gm)) out.push(m[2], `${m[2]}/new`, ...(m[1] ? [`${m[2]}/:id`] : []));
       if (/^\s*root\b/m.test(src)) out.push("");
     } else if (f === "routes/web.php") {
       for (const m of read(f).matchAll(/Route::(?:get|view|match\([^)]*\))\(\s*['"]\/?([^'"]*)['"]/g)) out.push(conv(m[1]));
