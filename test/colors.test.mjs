@@ -102,7 +102,7 @@ test("cssFrom rejects fields that don't parse", () => {
   assert.equal(cssFrom("rgb", ["300", "-4", "12.6"], 1), "rgb(255 0 13)");
 });
 
-test("cssFrom keeps a 3-digit hex valid when alpha is below 1", { todo: "appends 2 alpha digits to 3, giving an invalid 5-digit hex" }, () => {
+test("cssFrom keeps a 3-digit hex valid when alpha is below 1", () => {
   const css = cssFrom("hex", ["abc"], 0.5);
   assert.notEqual(parseColor(css), null);
 });
