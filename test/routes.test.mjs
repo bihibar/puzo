@@ -164,7 +164,7 @@ test("rails and laravel", () => {
     ["/", "/about", "/archive/:year", "/users/:id"]);
 });
 
-test("rails: a singular resource has no :id", { todo: "resource :profile drafts /profile/:id" }, () => {
+test("rails: a singular resource has no :id", () => {
   assert.deepEqual(paths({ "config/routes.rb": "Rails.application.routes.draw do\n  resource :profile\nend\n" }), ["/profile", "/profile/new"]);
 });
 
