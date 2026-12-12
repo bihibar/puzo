@@ -45,6 +45,6 @@ test("a later line for the same item wins", () => {
   assert.equal(readResults("1.1 | blocked | a.tsx | first\n1.1 | done | a.tsx | then", items)["note-a"].status, "done");
 });
 
-test("a file written as code is just the file", { todo: "1.1 | done | `a.tsx:3` | x → where is \"`a.tsx:3`\", shown with backticks on the note" }, () => {
+test("a file written as code is just the file", () => {
   assert.equal(readResults("1.1 | done | `a.tsx:3` | x", items)["note-a"].where, "a.tsx:3");
 });
