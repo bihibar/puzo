@@ -254,6 +254,20 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
     return () => h.removeEventListener("wheel", onWheel);
   }, [wheel]);
 
+  // drag to pan: with Space or the hand tool, or the middle button anywhere (positions in window coordinates)
+  const panFrom = useCallback((x: number, y: number) => { moved.current = true; pan.current = { x, y, vx: view.current.x, vy: view.current.y }; }, []);
+  const panMove = useCallback((x: number, y: number) => {
+    const p = pan.current;
+    if (!p) return;
+    view.current.x = p.vx + x - p.x; view.current.y = p.vy + y - p.y; apply();
+  }, [apply]);
+  useEffect(() => {
+    const move = (e: MouseEvent) => { if (e.buttons & 4) panMove(e.clientX, e.clientY); };
+    const up = (e: MouseEvent) => { if (e.button === 1) pan.current = null; };
+    addEventListener("mousemove", move); addEventListener("mouseup", up);
+    return () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+  }, [panMove]);
+
   // keys, from the board or from inside a live frame
   const keyDown = useCallback((e: KeyboardEvent) => {
     if (typing(e.target)) return;
@@ -276,19 +290,28 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
   }, [keyDown, keyUp]);
 
   // live frames: forward wheel and keys to the board, and report what gets clicked
-  const latest = useRef({ keyDown, keyUp, wheel, onPick });
-  latest.current = { keyDown, keyUp, wheel, onPick };
+  const latest = useRef({ keyDown, keyUp, wheel, onPick, panMove });
+  latest.current = { keyDown, keyUp, wheel, onPick, panMove };
   const bindFrame = useCallback((iframe: HTMLIFrameElement, screenId: string) => {
     const w = iframe.contentWindow as (Window & { __puzo?: boolean }) | null;
     if (!w || w.__puzo) return;
     w.__puzo = true;
+    // a pointer position inside the frame, in the board window's coordinates
+    const at = (e: MouseEvent) => {
+      const r = iframe.getBoundingClientRect(), z = r.width / iframe.offsetWidth;
+      return [r.left + e.clientX * z, r.top + e.clientY * z] as const;
+    };
     w.addEventListener("wheel", (e) => {
       e.preventDefault();
-      const r = iframe.getBoundingClientRect(), z = r.width / iframe.offsetWidth;
-      latest.current.wheel(e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, r.left + e.clientX * z, r.top + e.clientY * z);
+      latest.current.wheel(e.deltaX, e.deltaY, e.ctrlKey || e.metaKey, ...at(e));
     }, { passive: false });
     w.addEventListener("keydown", (e) => latest.current.keyDown(e));
     w.addEventListener("keyup", (e) => latest.current.keyUp(e));
+    // middle-drag pans from inside a live frame too, and never opens the link under it
+    w.addEventListener("mousedown", (e) => { if (e.button === 1) { e.preventDefault(); panFrom(...at(e)); } }, true);
+    w.addEventListener("mousemove", (e) => { if (e.buttons & 4) latest.current.panMove(...at(e)); });
+    w.addEventListener("mouseup", (e) => { if (e.button === 1) pan.current = null; });
+    w.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); }, true);
     // a screen on the wall is a picture you point at: clicks select, they never focus a field,
     // follow a link or start selecting text
     w.addEventListener("mousedown", (e) => { if (picks(toolRef.current)) e.preventDefault(); }, true);
@@ -310,7 +333,7 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
       const el = pickable(iframe.contentDocument?.elementFromPoint(p.x, p.y) ?? null);
       if (el && picks(toolRef.current)) setTimeout(() => latest.current.onPick(screenId, el), 0);
     }
-  }, []);
+  }, [panFrom]);
   useEffect(() => { if (!picks(tool)) setHover(null); }, [tool]);
 
   // a click on a screen that is still a picture: wake it up and select what was clicked, or zoom to
@@ -334,7 +357,8 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
 
   return (
     <div ref={host} className="canvas" data-tool={tool} data-panning={panning || undefined}
-      onPointerDown={(e) => { if (!(e.target as HTMLElement).closest(".frame, .pin, .composer, .ruler-ui")) onPick("", null); }}>
+      onMouseDown={(e) => { if (e.button === 1) { e.preventDefault(); panFrom(e.clientX, e.clientY); } }}
+      onPointerDown={(e) => { if (e.button !== 1 && !(e.target as HTMLElement).closest(".frame, .pin, .composer, .ruler-ui")) onPick("", null); }}>
       {minimap && lay.frames.length > 0 && <Minimap lay={lay} view={view} host={host} hook={miniView} onPan={panTo} />}
       <div ref={world} className="world" style={{ width: lay.w, height: lay.h }}>
         {lay.labels.map((l) => (
@@ -394,8 +418,8 @@ export function Canvas({ lay, pins, query, tool, boost, rev, selected, composer,
       )}
       {panning && (
         <div className="pan-shield"
-          onPointerDown={(e) => { moved.current = true; pan.current = { x: e.clientX, y: e.clientY, vx: view.current.x, vy: view.current.y }; e.currentTarget.setPointerCapture(e.pointerId); }}
-          onPointerMove={(e) => { const p = pan.current; if (!p) return; view.current.x = p.vx + e.clientX - p.x; view.current.y = p.vy + e.clientY - p.y; apply(); }}
+          onPointerDown={(e) => { panFrom(e.clientX, e.clientY); e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={(e) => panMove(e.clientX, e.clientY)}
           onPointerUp={() => (pan.current = null)} />
       )}
     </div>
